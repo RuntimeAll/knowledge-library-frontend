@@ -17,6 +17,7 @@
       <el-alert v-if="id && dirty && canEdit" title="有未保存的修改，请先保存，再运行自检或发售。" type="warning" :closable="false" class="mt16" />
       <el-alert v-if="checkResult && String(checkResult.contentVersion) !== String(detail?.contentVersion)" title="以下自检来自历史版本，当前资料需重新自检后才能发售。" type="warning" :closable="false" class="mt16" />
       <el-alert v-if="detail?.status === 'ON_SALE'" title="任何修改都需先撤回准备中，再修改、自检并重新发售。" type="info" :closable="false" class="mt16" />
+      <el-alert v-if="detail?.missingItems?.some(item => item.code === 'ONLINE_PAGE_REQUIRED')" title="旧发布包不能作为在线页，请撤回后重新发售生成页面" type="warning" :closable="false" />
       <div v-if="id" class="share-line">{{ detail?.deliveryMode === 'OSS_DOWNLOAD' ? '发布包' : '分享' }}：{{ shareStates[detail?.shareState] || '未生成' }}<publication-download-actions v-if="detail?.deliveryMode === 'OSS_DOWNLOAD'" :publication="detail" :disabled="busy || !!pending" /><template v-else><el-link v-if="detail?.shareUrl" :href="detail.shareUrl" target="_blank" type="primary">打开手机发布页</el-link><el-button v-if="detail?.shareUrl" link @click="copyShare">复制链接</el-button></template></div>
       <el-form label-width="100px" :disabled="!canEdit" class="mt16"><el-form-item label="资料名称" required><el-input v-model="form.title" maxlength="300" /></el-form-item><el-form-item label="后台备注"><el-input v-model="form.remark" type="textarea" maxlength="500" :rows="2" /></el-form-item></el-form>
       <el-tabs v-model="activeTab" class="mt16">

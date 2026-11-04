@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { blankPublication, editablePublication, pendingStorageKey, readPending, savePending, commandIsUnsettled, moveItem, isCurrentPassedCheck, canDownloadPublication, checkedDownload } from '../src/views/knowledge/publication/publicationState.js'
 import { publicationInput, validatePublication } from '../src/views/knowledge/publication/publicationCommand.js'
-import { mapLimited, shareImages, writeClipboardText, formatBaidu, shareCodeFromLocation } from '../src/publication/media.js'
+import { mapLimited, shareImages, writeClipboardText, formatBaidu, shareCodeFromLocation, withoutLegacyTopics } from '../src/publication/media.js'
 import { publicAssetUrl } from '../src/api/knowledge/publication-public.js'
 
 test('unknown sale retains original version and same key after storage reload', () => {
@@ -66,7 +66,7 @@ test('scoped public asset URL and share code retain precision and reject arbitra
 })
 test('plain copy text preserves Baidu mappings and moving never mutates original order', () => {
   const text = formatBaidu([{ shareUrl: 'https://pan.baidu.com/s/demo', extractionCode: 'ABCD', files: [{ productId: '1', remoteFileName: 'a.pdf' }] }], [{ productId: '1', title: '学生卷' }])
-  assert.equal(text, '学生卷\nhttps://pan.baidu.com/s/demo\n提取码：ABCD')
+  assert.equal(text, '通过百度网盘分享的文件：a.pdf\n链接：https://pan.baidu.com/s/demo\n提取码：ABCD')
   const original = ['a', 'b', 'c']; assert.deepEqual(moveItem(original, 1, -1), ['b', 'a', 'c']); assert.deepEqual(original, ['a', 'b', 'c'])
 })
 
@@ -112,4 +112,20 @@ test('download response rejects unsafe or expired links before browser navigatio
   for (const url of ['javascript:alert(1)', 'data:text/html,wrong', '/not-direct-oss', 'http://oss.example.invalid/file.zip']) assert.throws(() => checkedDownload({ ...valid, url }), /下载链接无效/)
   assert.throws(() => checkedDownload({ ...valid, expiresInSeconds: 0 }), /下载链接无效/)
   assert.throws(() => checkedDownload(null), /下载链接无效/)
+})
+
+
+test('only the reported topic footer is omitted from editable and outbound copy', () => {
+  const footer = '#七年级科学 #科学课件 #课堂互动 #反应时间 #制动距离 #初中科学 #教学资源 #玉米训练营'
+  const body = `完整正文\n\n${footer}\n`
+  assert.equal(withoutLegacyTopics(body), '完整正文')
+  assert.equal(withoutLegacyTopics('说明中有 #反应时间，末尾 #自选话题'), '说明中有 #反应时间，末尾 #自选话题')
+  const detail = { ...blankPublication(), title: '课件', postBody: body }
+  assert.equal(editablePublication(detail).postBody, '完整正文')
+  assert.equal(detail.postBody, body, 'existing evidence is never mutated')
+  assert.equal(publicationInput(detail).postBody, '完整正文')
+})
+test('Baidu plain text handles multiple actual files and absent codes without invented names', () => {
+  const shares = [{ shareUrl: 'https://pan.baidu.com/s/first', extractionCode: '', files: [{ remoteFileName: '学生卷.pdf' }, { remoteFileName: '答案卷.pdf' }] }, { shareUrl: 'https://pan.baidu.com/s/second', files: [] }]
+  assert.equal(formatBaidu(shares), '通过百度网盘分享的文件：学生卷.pdf、答案卷.pdf\n链接：https://pan.baidu.com/s/first\n\n链接：https://pan.baidu.com/s/second')
 })

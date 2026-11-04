@@ -38,7 +38,16 @@ export function downloadBlob(blob, filename, document = window.document) {
   document.body.append(link); link.click(); link.remove()
   setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
-export function formatBaidu(shares, products) {
-  const names = new Map(products.map(product => [String(product.productId), product.title]))
-  return shares.map(share => [share.files?.map(file => names.get(String(file.productId)) || file.remoteFileName).join(' / '), share.shareUrl, share.extractionCode ? `提取码：${share.extractionCode}` : ''].filter(Boolean).join('\n')).join('\n\n')
+export function withoutLegacyTopics(value) {
+  if (typeof value !== 'string') return value
+  const footer = '#七年级科学 #科学课件 #课堂互动 #反应时间 #制动距离 #初中科学 #教学资源 #玉米训练营'
+  const trimmed = value.trimEnd()
+  if (trimmed === footer) return ''
+  return trimmed.endsWith(`\n${footer}`) ? trimmed.slice(0, -footer.length).trimEnd() : value
+}
+export function formatBaidu(shares) {
+  return shares.map(share => {
+    const name = (share.files || []).map(file => file.remoteFileName).filter(Boolean).join('、')
+    return [name ? `通过百度网盘分享的文件：${name}` : '', `链接：${share.shareUrl}`, share.extractionCode?.trim() ? `提取码：${share.extractionCode}` : ''].filter(Boolean).join('\n')
+  }).join('\n\n')
 }

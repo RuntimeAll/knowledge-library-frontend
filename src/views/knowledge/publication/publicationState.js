@@ -1,3 +1,4 @@
+import { withoutLegacyTopics } from '../../../publication/media.js'
 export const publicationStates = { PREPARING: '准备中', ON_SALE: '已发售', DELETED: '已删除' }
 export const shareStates = { NOT_CREATED: '未生成', BUILDING: '生成中', READY: '可取用', FAILED: '生成失败', DISABLED: '已停用' }
 export const operationStates = { PENDING: '处理中', SUCCEEDED: '已完成', FAILED: '未完成', UNCERTAIN: '待核对' }
@@ -10,6 +11,7 @@ export function editablePublication(detail) {
   const source = detail.publication || detail
   const result = blankPublication()
   Object.keys(result).forEach(key => { if (source[key] !== undefined) result[key] = JSON.parse(JSON.stringify(source[key])) })
+  result.postBody = withoutLegacyTopics(result.postBody)
   return result
 }
 export function operationKey(action) { return `publication-${action}-${crypto.randomUUID()}` }

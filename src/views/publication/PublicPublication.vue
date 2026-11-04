@@ -11,7 +11,7 @@
             <div class="section-head"><h2>发布图片 <small>{{ publication.images?.length || 0 }} 张</small></h2><button class="primary" :disabled="preparing || !files.length || sharing" @click="saveAll">{{ preparing ? `准备中 ${prepared}/${imageCount}` : sharing ? '正在打开…' : `保存全部 ${imageCount} 张` }}</button></div>
             <div v-if="mediaError" class="notice" role="alert">{{ mediaError }} <button v-if="!preparing" @click="prepareImages">重新准备</button></div>
             <div class="image-grid"><article v-for="(item, index) in publication.images" :key="item.assetId"><button class="image-preview" :disabled="!assetUrl(item)" :aria-label="`查看${item.caption || `第${index + 1}张图片`}`" @click="previewImage(item)"><img :src="assetUrl(item)" :alt="item.caption || `第${index + 1}张图片`" loading="lazy" @error="imageError = '有图片暂不可读取，请重新打开资料'" /></button><div class="image-label"><span>{{ item.caption || `图片 ${item.seq || index + 1}` }}</span><button @click="saveOne(item, index)">保存</button></div></article></div>
-            <p v-if="!imageCount">这份资料尚未提供发布图片。</p><p v-if="imageError" role="alert">{{ imageError }}</p>
+            <p v-if="imageCount && !canBatchShare" class="notice">当前浏览器不支持批量存图，可点开图片后长按保存，或逐张点击保存。</p><p v-if="!imageCount">这份资料尚未提供发布图片。</p><p v-if="imageError" role="alert">{{ imageError }}</p>
           </section>
           <section v-show="tab === 'text'">
             <div class="section-head"><h2>发布文案</h2></div>
@@ -20,7 +20,7 @@
               <div class="copy-block"><div class="label-row"><span>正文</span><button @click="copy('BODY', '正文')">复制正文</button></div><p ref="bodyElement" class="post-body" :class="{ collapsed: !expanded }">{{ publication.postBody || '未提供正文' }}</p><button v-if="longBody" class="expand" @click="expanded = !expanded">{{ expanded ? '收起正文' : '展开全文' }}</button></div>
               <div class="copy-block"><div class="label-row"><span>商品上架描述</span><button @click="copy('LISTING_DESCRIPTION', '商品描述')">复制描述</button></div><p>{{ publication.listingDescription || '未提供商品描述' }}</p></div>
             </article>
-            <article class="drive-card"><div class="label-row"><h3>百度网盘</h3><button @click="copy('BAIDU', '网盘信息')">复制网盘信息</button></div><div v-for="(share, index) in publication.baiduShares || []" :key="index" class="drive"><p>{{ share.files?.map(file => file.remoteFileName).join(' / ') }}</p><a :href="safeDriveUrl(share.shareUrl)" target="_blank" rel="noopener noreferrer">{{ share.shareUrl }}</a><p v-if="share.extractionCode">提取码 <strong>{{ share.extractionCode }}</strong></p></div><p v-if="!publication.baiduShares?.length">未提供网盘信息</p></article>
+            <article class="drive-card"><div class="label-row"><h3>百度网盘</h3><button @click="copy('BAIDU', '网盘信息')">复制网盘信息</button></div><div v-for="(share, index) in publication.baiduShares || []" :key="index" class="drive"><p>{{ share.files?.length ? '通过百度网盘分享的文件：' + share.files.map(file => file.remoteFileName).join('、') : '' }}</p><a :href="safeDriveUrl(share.shareUrl)" target="_blank" rel="noopener noreferrer">链接：{{ share.shareUrl }}</a><p v-if="share.extractionCode">提取码：<strong>{{ share.extractionCode }}</strong></p></div><p v-if="!publication.baiduShares?.length">未提供网盘信息</p></article>
             <section class="products"><h2>成品文件</h2><button v-for="item in publication.products || []" :key="item.productId" class="product" @click="downloadProduct(item)"><span>{{ item.title }}<small>{{ item.versionLabel || item.fileName }}</small></span><span>下载 ↓</span></button></section>
             <public-relations :share-code="code" />
           </section>
@@ -36,12 +36,13 @@
 <script setup>
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { getPublicPublication, getPublicMaterials, getPublicAsset } from '@/api/knowledge/publication-public'
-import { shareCodeFromLocation, mapLimited, imageFilename, shareImages, writeClipboardText, downloadBlob } from '@/publication/media'
+import { shareCodeFromLocation, mapLimited, imageFilename, shareImages, writeClipboardText, downloadBlob, withoutLegacyTopics } from '@/publication/media'
 import PublicRelations from './PublicRelations.vue'
 const props = defineProps({ shareCode: { type: String, default: '' } })
 const code = computed(() => props.shareCode || shareCodeFromLocation(window.location, document))
 const publication = ref(null), loading = ref(true), loadError = ref(''), tab = ref('images'), expanded = ref(false), longBody = ref(false), bodyElement = ref(null)
 const files = ref([]), imageUrls = ref({}), imageFiles = ref({}), prepared = ref(0), preparing = ref(false), sharing = ref(false), mediaError = ref(''), imageError = ref(''), message = ref(''), copyDialog = ref(null), imageDialog = ref(null), preview = ref(null), manualCopy = ref({})
+const canBatchShare = computed(() => files.value.length > 0 && !!navigator.canShare?.({ files: files.value }))
 const imageCount = computed(() => publication.value?.images?.length || 0)
 let controller, mediaController, messageTimer, observer
 watch(code, load, { immediate: true })
@@ -51,7 +52,7 @@ function toast(text) { message.value = text; clearTimeout(messageTimer); message
 async function load() {
   controller?.abort(); mediaController?.abort(); clearImages(); publication.value = null; loadError.value = ''; loading.value = true; expanded.value = false; imageError.value = ''
   const request = controller = new AbortController()
-  try { const result = await getPublicPublication(code.value, request.signal); if (controller !== request) return; publication.value = result.data; loading.value = false; prepareImages(); await nextTick(); measureBody(); observer?.disconnect(); observer = new ResizeObserver(measureBody); if (bodyElement.value) observer.observe(bodyElement.value) }
+  try { const result = await getPublicPublication(code.value, request.signal); if (controller !== request) return; publication.value = { ...result.data, postBody: withoutLegacyTopics(result.data.postBody) }; loading.value = false; prepareImages(); await nextTick(); measureBody(); observer?.disconnect(); observer = new ResizeObserver(measureBody); if (bodyElement.value) observer.observe(bodyElement.value) }
   catch (failure) { if (controller === request && failure.name !== 'AbortError') loadError.value = failure.message }
   finally { if (controller === request) loading.value = false }
 }
@@ -102,7 +103,7 @@ async function saveOne(item, index) {
 function previewImage(item) { preview.value = item; imageDialog.value.showModal() }
 async function copy(kind, label) {
   try {
-    const text = getPublicMaterials(code.value, { kind }).then(result => result.data.text)
+    const text = getPublicMaterials(code.value, { kind }).then(result => kind === 'BODY' ? withoutLegacyTopics(result.data.text) : result.data.text)
     try { await writeClipboardText(navigator.clipboard, text); toast(`${label}已复制`) }
     catch { manualCopy.value = { label, text: await text }; copyDialog.value.showModal() }
   } catch (failure) { toast(failure.message) }

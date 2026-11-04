@@ -1,7 +1,9 @@
+import { withoutLegacyTopics } from '../../../publication/media.js'
 const pick = (value, keys) => Object.fromEntries(keys.map(key => [key, value[key] ?? null]))
 export function publicationInput(form) {
   return {
     ...pick(form, ['title', 'postTitle', 'postBody', 'listingDescription', 'remark']),
+    postBody: withoutLegacyTopics(form.postBody),
     products: form.products.map(product => ({
       ...pick(product, ['productId', 'sortOrder', 'questionListStatus', 'expectedQuestionCount', 'evidenceAssetId', 'note']),
       questions: product.questions.map(question => pick(question, ['seq', 'questionId', 'observedQuestionVersion', 'observedContentHash', 'itemLocator', 'answerAvailability', 'answerEvidenceNote']))

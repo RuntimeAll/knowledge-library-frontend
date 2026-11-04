@@ -18,9 +18,9 @@ const context = await browser.newContext({ viewport: { width: 390, height: 844 }
 await context.addCookies([{ name: 'Admin-Token', value: 'isolated-publication-ui', url: base }])
 await context.addInitScript(() => {
   globalThis.sharedFiles = []; globalThis.copiedText = []
-  Object.defineProperty(navigator, 'canShare', { value: ({ files }) => files.length > 0 })
+  Object.defineProperty(navigator, 'canShare', { configurable: true, value: ({ files }) => files.length > 0 })
   Object.defineProperty(navigator, 'share', { value: async ({ files }) => { globalThis.sharedFiles.push(files.map(file => ({ name: file.name, size: file.size, type: file.type }))) } })
-  Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => globalThis.copiedText.push(text) } })
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => globalThis.copiedText.push(text) } })
 })
 const page = await context.newPage()
 page.setDefaultTimeout(15000)
@@ -29,10 +29,12 @@ await mkdir(reportDir, { recursive: true })
 const errors = [], requests = [], commands = []
 page.on('pageerror', error => errors.push(error.message))
 const shareCode = 'a'.repeat(32), id = '90071992547409931'
+const legacyTopics = '#七年级科学 #科学课件 #课堂互动 #反应时间 #制动距离 #初中科学 #教学资源 #玉米训练营'
+const baiduText = '通过百度网盘分享的文件：学生卷.pdf\n链接：https://pan.baidu.com/s/example\n提取码：ABCD'
 const body = '期中复习，从容易出错的基础题练起。\n\n按知识点整理常见易错题，原题搭配同类练习，哪里薄弱就练哪里。\n学生卷配红色答案，做完方便核对。\n\n学生卷 28 页 + 答案卷 28 页，两份 A4 可打印 PDF。配图为部分试读页，可以先看看。完整文案的最后一句。'
 const images = Array.from({ length: 9 }, (_, index) => ({ assetId: String(810 + index), seq: index + 1, caption: `学生卷 · 第 ${index + 1} 页`, mimeType: 'image/png', byteSize: '68' }))
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jH1sAAAAASUVORK5CYII=', 'base64')
-const publicData = { shareCode, contentVersion: '7', title: '七年级数学 · 期中易错基础练习', status: 'ON_SALE', postTitle: '七上数学｜期中易错基础练习', postBody: body, listingDescription: '适合浙教版七年级上册数学期中复习。两份可打印 PDF。', images, products: [{ productId: '701', title: '期中练习学生卷', assetId: '880', versionLabel: '第 1 版', fileName: '学生卷.pdf' }], baiduShares: [{ shareUrl: 'https://pan.baidu.com/s/example', extractionCode: 'ABCD', files: [{ productId: '701', remoteFileName: '学生卷.pdf' }] }] }
+const publicData = { shareCode, contentVersion: '7', title: '七年级数学 · 期中易错基础练习', status: 'ON_SALE', postTitle: '七上数学｜期中易错基础练习', postBody: `${body}\n\n${legacyTopics}`, listingDescription: '适合浙教版七年级上册数学期中复习。两份可打印 PDF。', images, products: [{ productId: '701', title: '期中练习学生卷', assetId: '880', versionLabel: '第 1 版', fileName: '学生卷.pdf' }], baiduShares: [{ shareUrl: 'https://pan.baidu.com/s/example', extractionCode: 'ABCD', files: [{ productId: '701', remoteFileName: '学生卷.pdf' }] }] }
 let publicAvailable = true, permissions = ['*:*:*'], saves = 0, creates = 0, saleCalls = 0, downloadCalls = 0, downloadFailure = false
 let detail = { id, rowVersion: '3', contentVersion: '2', status: 'PREPARING', shareState: 'NOT_CREATED', title: '界面验证发布资料', postTitle: '发布标题', postBody: '原正文', listingDescription: '上架说明', remark: null, images: [], products: [], referenceSources: [], baiduShares: [], latestCheck: null, permissions: { canEdit: true, canCheck: true, canSale: true, canReconcile: true } }
 let check = null
@@ -48,7 +50,7 @@ await context.route('**/dev-api/**', async route => {
     assert.equal(request.headers().authorization, undefined)
     assert.equal(request.headers().cookie, undefined)
     if (!publicAvailable) return json(route, { code: 404, msg: '该分享资料不可用' })
-    if (pathname.endsWith('/materials')) return json(route, { code: 200, data: url.searchParams.get('kind') === 'IMAGES' ? { kind: 'IMAGES', contentVersion: '7', images, total: 9 } : { text: url.searchParams.get('kind') === 'BODY' ? body : '完整复制内容' } })
+    if (pathname.endsWith('/materials')) return json(route, { code: 200, data: url.searchParams.get('kind') === 'IMAGES' ? { kind: 'IMAGES', contentVersion: '7', images, total: 9 } : { text: url.searchParams.get('kind') === 'BODY' ? `${body}\n\n${legacyTopics}` : url.searchParams.get('kind') === 'BAIDU' ? baiduText : '完整复制内容' } })
     if (pathname.includes('/assets/')) return route.fulfill({ contentType: 'image/png', body: imageBytes })
     if (pathname.endsWith('/relations')) {
       const type = url.searchParams.get('objectType'), objectId = url.searchParams.get('objectId')
@@ -130,6 +132,12 @@ try {
   await page.getByRole('button', { name: '展开全文', exact: true }).click()
   assert.equal(await page.locator('.post-body').evaluate(element => globalThis.getComputedStyle(element).webkitLineClamp), 'none')
   await page.getByRole('button', { name: '收起正文', exact: true }).click()
+  assert.equal(await page.locator('.post-body').textContent(), body)
+  assert.equal(await page.getByText('通过百度网盘分享的文件：学生卷.pdf', { exact: true }).count(), 1)
+  await page.getByRole('button', { name: '复制网盘信息', exact: true }).click()
+  await page.waitForFunction(() => globalThis.copiedText.length === 2)
+  assert.equal(await page.evaluate(() => globalThis.copiedText[1]), baiduText)
+  await page.evaluate(() => { globalThis.copiedText.pop() })
   await page.screenshot({ path: path.join(reportDir, 'public-copy.png'), fullPage: true })
   await page.locator('summary').click()
   await page.getByRole('button', { name: '下一页', exact: true }).click()
@@ -146,6 +154,20 @@ try {
   await page.getByText('浙教版', { exact: true }).waitFor()
   const relationRequests = requests.filter(item => item.path.endsWith('/relations'))
   assert.deepEqual(relationRequests.slice(0, 3).map(item => [item.params.objectType, item.params.pageNum]), [['PRODUCT', '1'], ['PRODUCT', '2'], ['QUESTION', '1']])
+  const fallback = await context.newPage()
+  await fallback.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: undefined })
+  })
+  await fallback.goto(`${base}/p/${shareCode}`)
+  await fallback.getByText('当前浏览器不支持批量存图，可点开图片后长按保存，或逐张点击保存。', { exact: true }).waitFor()
+  const [saved] = await Promise.all([fallback.waitForEvent('download'), fallback.locator('.image-label').first().getByRole('button', { name: '保存', exact: true }).click()])
+  assert.match(saved.suggestedFilename(), /发布图片\.png$/)
+  await fallback.getByRole('button', { name: '▤ 文案', exact: true }).click()
+  await fallback.getByRole('button', { name: '复制网盘信息', exact: true }).click()
+  await fallback.locator('.copy-dialog[open]').waitFor()
+  assert.equal(await fallback.locator('.copy-dialog textarea').inputValue(), baiduText)
+  await fallback.close()
   publicAvailable = false
   await page.reload()
   await page.getByRole('heading', { name: '资料暂不可用' }).waitFor()

@@ -21,3 +21,6 @@ selenium-debug.log
 
 # Keep npm lockfile for reproducible project builds.
 yarn.lock
+
+# Standalone public publication build
+dist-publication/

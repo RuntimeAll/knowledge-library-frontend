@@ -26,6 +26,7 @@ import Layout from '@/layout'
 
 // 公共路由
 export const constantRoutes = [
+  { path: '/p/:shareCode', component: () => import('@/views/publication/PublicPublication.vue'), props: true, name: 'PublicPublication', hidden: true, meta: { title: '玉米资料库 · 发布台', public: true } },
   {
     path: '/api-docs',
     component: () => import('@/views/api-docs/index.vue'),
@@ -101,6 +102,10 @@ export const constantRoutes = [
 
 // 动态路由，基于用户权限动态去加载
 export const dynamicRoutes = [
+  { path: '/knowledge/publication-workspace', component: Layout, hidden: true, permissions: ['knowledge:publication:query', 'knowledge:publication:add'], children: [
+    { path: '/knowledge/publication/detail/:id', component: () => import('@/views/knowledge/publication/detail.vue'), name: 'PublicationDetail', meta: { title: '发布资料管理', activeMenu: '/knowledge/publication', noCache: true } },
+    { path: '/knowledge/publication/create', component: () => import('@/views/knowledge/publication/detail.vue'), name: 'PublicationCreate', meta: { title: '新增发布资料', activeMenu: '/knowledge/publication', noCache: true } }
+  ] },
   {
     path: '/knowledge/review',
     component: Layout,

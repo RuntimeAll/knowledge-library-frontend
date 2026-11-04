@@ -3,12 +3,11 @@ import path from 'path'
 import createVitePlugins from './vite/plugins'
 import { normalizeApiPrefix } from './src/utils/api-docs.js'
 
-const baseUrl = 'http://localhost:8080' // 后端接口
-
 // https://vitejs.dev/config/
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd())
   const { VITE_APP_ENV } = env
+  const baseUrl = env.VITE_APP_BACKEND_URL || 'http://localhost:8080'
   const apiPrefix = normalizeApiPrefix(env.VITE_APP_BASE_API)
   if (!apiPrefix) throw new Error('开发代理必须配置非空 VITE_APP_BASE_API 路径前缀')
   return {
@@ -50,6 +49,7 @@ export default defineConfig(({ mode, command }) => {
       host: true,
       open: true,
       proxy: {
+        '/public/publications': { target: baseUrl, changeOrigin: true },
         // https://cn.vitejs.dev/config/#server-proxy
         [apiPrefix]: {
           target: baseUrl,

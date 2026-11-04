@@ -18,8 +18,9 @@ const isWhiteList = (path) => {
   return whiteList.some(pattern => isPathMatch(pattern, path))
 }
 
-router.beforeEach(async (to, from) => {
+router.beforeEach(async (to) => {
   NProgress.start()
+  if (to.name === 'PublicPublication') return true
   if (getToken()) {
     to.meta.title && useSettingsStore().setTitle(to.meta.title)
     const isLock = useLockStore().isLock

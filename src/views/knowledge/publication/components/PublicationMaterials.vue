@@ -4,6 +4,7 @@
     <el-form-item label="发布正文"><el-input :model-value="modelValue.postBody" type="textarea" :rows="6" @update:model-value="value => patch({ postBody: value })" /></el-form-item>
     <el-form-item label="商品上架描述"><el-input :model-value="modelValue.listingDescription" type="textarea" :rows="4" @update:model-value="value => patch({ listingDescription: value })" /></el-form-item>
   </el-form>
+  <publication-topics :model-value="modelValue.topicKeywords || []" :disabled="disabled" @update:model-value="value => patch({ topicKeywords: value })" />
   <el-divider content-position="left">发布图片</el-divider>
   <el-button :disabled="disabled" @click="patch({ images: [...modelValue.images, { assetId: '', sortOrder: modelValue.images.length + 1, caption: '' }] })">添加已有图片</el-button>
   <el-table :data="modelValue.images">
@@ -21,6 +22,7 @@
 import { computed } from 'vue'
 import AssetFiles from '@/views/knowledge/components/AssetFiles.vue'
 import RecordPicker from '@/views/knowledge/components/RecordPicker.vue'
+import PublicationTopics from './PublicationTopics.vue'
 import { ordered, moveItem } from '../publicationState'
 const props = defineProps({ modelValue: { type: Object, required: true }, disabled: Boolean })
 const emit = defineEmits(['update:modelValue'])

@@ -24,7 +24,7 @@ await context.addInitScript(() => {
 })
 const page = await context.newPage()
 page.setDefaultTimeout(15000)
-const reportDir = path.resolve('../.runtime/work/prd-012/frontend-ui')
+const reportDir = path.resolve(process.env.PUBLICATION_UI_REPORT_DIR || '../.runtime/work/prd-012/frontend-ui')
 await mkdir(reportDir, { recursive: true })
 const errors = [], requests = [], commands = [], previewRequests = []
 page.on('pageerror', error => errors.push(error.message))
@@ -35,7 +35,7 @@ const body = '期中复习，从容易出错的基础题练起。\n\n按知识�
 const images = Array.from({ length: 9 }, (_, index) => ({ assetId: String(810 + index), seq: index + 1, caption: `学生卷 · 第 ${index + 1} 页`, mimeType: 'image/png', byteSize: '68', contentUrl: `/public/publications/${shareCode}/assets/${810 + index}/content?contentVersion=7` }))
 const withPreviews = generation => images.map(image => ({ ...image, previewUrl: `https://oss.example.invalid/previews/${image.assetId}.webp?x-oss-process=image/resize,w_720/quality,q_75/format,webp&signature=fixture-${generation}`, previewExpiresInSeconds: 600 }))
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jH1sAAAAASUVORK5CYII=', 'base64')
-const publicData = { shareCode, contentVersion: '7', title: '七年级数学 · 期中易错基础练习', status: 'ON_SALE', postTitle: '七上数学｜期中易错基础练习', postBody: `${body}\n\n${legacyTopics}`, listingDescription: '适合浙教版七年级上册数学期中复习。两份可打印 PDF。', images, products: [{ productId: '701', title: '期中练习学生卷', assetId: '880', versionLabel: '第 1 版', fileName: '学生卷.pdf' }], baiduShares: [{ shareUrl: 'https://pan.baidu.com/s/example', extractionCode: 'ABCD', files: [{ productId: '701', remoteFileName: '学生卷.pdf' }] }] }
+const publicData = { shareCode, contentVersion: '7', title: '七年级数学 · 期中易错基础练习', status: 'ON_SALE', postTitle: '七上数学｜期中易错基础练习', postBody: `${body}\n\n${legacyTopics}`, topicKeywords: ['科学课件', '课堂互动'], listingDescription: '适合浙教版七年级上册数学期中复习。两份可打印 PDF。', images, products: [{ productId: '701', title: '期中练习学生卷', assetId: '880', versionLabel: '第 1 版', fileName: '学生卷.pdf' }], baiduShares: [{ shareUrl: 'https://pan.baidu.com/s/example', extractionCode: 'ABCD', files: [{ productId: '701', remoteFileName: '学生卷.pdf' }] }] }
 let publicReads = 0, previewFailure = null
 let publicAvailable = true, permissions = ['*:*:*'], saves = 0, creates = 0, saleCalls = 0, downloadCalls = 0, downloadFailure = false
 let detail = { id, rowVersion: '3', contentVersion: '2', status: 'PREPARING', shareState: 'NOT_CREATED', title: '界面验证发布资料', postTitle: '发布标题', postBody: '原正文', listingDescription: '上架说明', remark: null, images: [], products: [], referenceSources: [], baiduShares: [], latestCheck: null, permissions: { canEdit: true, canCheck: true, canSale: true, canReconcile: true } }
@@ -160,6 +160,28 @@ try {
   await page.waitForFunction(() => globalThis.copiedText.length === 2)
   assert.equal(await page.evaluate(() => globalThis.copiedText[1]), baiduText)
   await page.evaluate(() => { globalThis.copiedText.pop() })
+  assert.deepEqual(await page.locator('.topic-list li>span').allTextContents(), ['#科学课件', '#课堂互动'])
+  const readsBeforeTopics = publicReads
+  await page.getByRole('button', { name: '复制关键词：科学课件', exact: true }).click()
+  await page.waitForFunction(() => globalThis.copiedText.length === 2)
+  assert.equal(await page.evaluate(() => globalThis.copiedText.at(-1)), '科学课件')
+  await page.getByRole('button', { name: '复制关键词：课堂互动', exact: true }).click()
+  await page.waitForFunction(() => globalThis.copiedText.length === 3)
+  assert.equal(await page.evaluate(() => globalThis.copiedText.at(-1)), '课堂互动')
+  assert.equal(publicReads, readsBeforeTopics + 2, 'every topic copy rechecks the current public record')
+  assert.equal(await page.locator('.post-body').textContent(), body, 'topic copy never appends keywords to the body')
+  publicData.contentVersion = '8'
+  await page.getByRole('button', { name: '复制关键词：科学课件', exact: true }).click()
+  await page.getByText('资料已更新，请重新读取后复制话题关键词', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => globalThis.copiedText.length), 3, 'stale topics may not be copied')
+  publicData.contentVersion = '7'
+  publicData.topicKeywords = ['课堂互动', '科学课件']
+  await page.getByRole('button', { name: '复制关键词：科学课件', exact: true }).click()
+  await page.waitForFunction(() => globalThis.document.querySelector('.toast')?.textContent.includes('资料已更新'))
+  assert.equal(await page.evaluate(() => globalThis.copiedText.length), 3, 'a changed topic row is rejected even at the same version')
+  publicData.topicKeywords = ['科学课件', '课堂互动']
+  await page.evaluate(() => { globalThis.copiedText.splice(1) })
+  await page.locator('.toast').waitFor({ state: 'hidden' })
   await page.screenshot({ path: path.join(reportDir, 'public-copy.png'), fullPage: true })
   await page.locator('summary').click()
   await page.getByRole('button', { name: '下一页', exact: true }).click()
@@ -204,11 +226,27 @@ try {
   const [saved] = await Promise.all([fallback.waitForEvent('download'), fallback.locator('.image-label').first().getByRole('button', { name: '保存', exact: true }).click()])
   assert.match(saved.suggestedFilename(), /发布图片\.png$/)
   await fallback.getByRole('button', { name: '▤ 文案', exact: true }).click()
+  await fallback.getByRole('button', { name: '复制关键词：科学课件', exact: true }).click()
+  await fallback.locator('.copy-dialog[open]').waitFor()
+  assert.equal(await fallback.locator('.copy-dialog textarea').inputValue(), '科学课件', 'manual topic copy also excludes the #')
+  await fallback.locator('.copy-dialog').getByRole('button', { name: '关闭', exact: true }).click()
   await fallback.getByRole('button', { name: '复制网盘信息', exact: true }).click()
   await fallback.locator('.copy-dialog[open]').waitFor()
   assert.equal(await fallback.locator('.copy-dialog textarea').inputValue(), baiduText)
   await fallback.close()
+  const keywords = publicData.topicKeywords
+  delete publicData.topicKeywords
+  const legacyPublic = await context.newPage()
+  await legacyPublic.goto(`${base}/p/${shareCode}`)
+  await legacyPublic.getByRole('button', { name: '▤ 文案', exact: true }).click()
+  assert.equal(await legacyPublic.locator('.topic-card').count(), 0, 'legacy public pages without keywords do not render an empty card')
+  await legacyPublic.close()
+  publicData.topicKeywords = keywords
+  await page.locator('.relation-dialog[open]').getByRole('button', { name: '关闭', exact: true }).click()
   publicAvailable = false
+  await page.getByRole('button', { name: '复制关键词：科学课件', exact: true }).click()
+  await page.getByText('该分享资料不可用', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => globalThis.copiedText.length), 1, 'unavailable public records cannot reuse displayed topic text')
   await page.reload()
   await page.getByRole('heading', { name: '资料暂不可用' }).waitFor()
   assert.equal(await page.locator('.bottom-tabs').count(), 0)
@@ -225,19 +263,38 @@ try {
   await page.getByRole('button', { name: '新增发布资料', exact: true }).click()
   const nameField = page.locator('.publication-editor .el-form-item').filter({ hasText: '资料名称' }).getByRole('textbox')
   await nameField.fill('新建发布资料')
+  assert.equal(await page.locator('.topic-row').count(), 0, 'an old record has an empty topic list')
+  for (const [index, keyword] of ['科学课件', '课堂互动', '反应时间'].entries()) {
+    await page.getByRole('button', { name: '添加话题关键词', exact: true }).click()
+    await page.getByRole('textbox', { name: `话题关键词 ${index + 1}`, exact: true }).fill(keyword)
+  }
+  await page.getByRole('button', { name: '上移第3条话题', exact: true }).click()
+  await page.getByRole('button', { name: '移除第1条话题', exact: true }).click()
+  await page.getByRole('textbox', { name: '话题关键词 1', exact: true }).fill('刹车实验')
   await page.getByRole('button', { name: '保存资料', exact: true }).click()
   await page.getByRole('button', { name: '按原请求继续查回', exact: true }).waitFor()
   await page.reload()
   await page.getByRole('button', { name: '按原请求继续查回', exact: true }).click()
   await page.waitForURL(`**/knowledge/publication/detail/${id}`)
   assert.deepEqual(commands.filter(item => item.action === 'create').map(item => item.command), [commands.find(item => item.action === 'create').command, commands.find(item => item.action === 'create').command])
+  assert.deepEqual(commands.find(item => item.action === 'create').command.publication.topicKeywords, ['刹车实验', '课堂互动'])
+  assert.equal(commands.find(item => item.action === 'create').command.publication.postBody, null, 'topic settings are separate from body text')
+  assert.equal(await page.getByRole('textbox', { name: '话题关键词 1', exact: true }).inputValue(), '刹车实验', 'saved topic order is read back into the editor')
+  await page.screenshot({ path: path.join(reportDir, 'admin-topics.png'), fullPage: true, animations: 'disabled' })
   await page.getByRole('button', { name: '逐题自检', exact: true }).waitFor()
   await nameField.fill('修改后资料')
+  await page.getByRole('textbox', { name: '话题关键词 2', exact: true }).fill('刹车实验')
+  await page.getByRole('button', { name: '保存资料', exact: true }).click()
+  await page.getByText('话题关键词不能重复', { exact: true }).first().waitFor()
+  assert.equal(saves, 0, 'invalid topic rows never send a write')
+  await page.getByRole('button', { name: '移除第2条话题', exact: true }).click()
+  await page.getByRole('button', { name: '移除第1条话题', exact: true }).click()
   assert.equal(await page.getByRole('button', { name: '逐题自检', exact: true }).isDisabled(), true)
   await page.getByRole('button', { name: '保存资料', exact: true }).click()
   await page.waitForFunction(() => ![...globalThis.document.querySelectorAll('button')].find(button => button.textContent.trim() === '逐题自检')?.disabled)
   assert.equal(saves, 1)
   assert.equal(commands.find(item => item.action === 'save').command.expectedRowVersion, '3')
+  assert.deepEqual(commands.find(item => item.action === 'save').command.publication.topicKeywords, [], 'removing all rows sends explicit clearing')
   await page.getByRole('button', { name: '逐题自检', exact: true }).click()
   await page.getByText('原资料确实无答案，可正常发售', { exact: false }).waitFor()
   await page.getByRole('button', { name: '标为已发售', exact: true }).click()
@@ -309,14 +366,16 @@ try {
   await page.getByRole('tab', { name: '自检与操作结果', exact: true }).click()
   await page.getByRole('button', { name: '重试生成发布包', exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: '下载发布包', exact: true }).count(), 0)
-  detail = { ...detail, status: 'PREPARING', shareState: 'DISABLED', latestOperation: null }
+  detail = { ...detail, status: 'PREPARING', shareState: 'DISABLED', latestOperation: null, topicKeywords: ['科学课件'] }
   permissions = ['knowledge:publication:list', 'knowledge:publication:query']
   await page.reload()
   await page.locator('.share-line').waitFor()
   assert.equal(await page.getByRole('button', { name: '撤回准备中', exact: true }).count(), 0)
   assert.equal(await page.getByRole('button', { name: '删除', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: '添加话题关键词', exact: true }).isDisabled(), true)
+  assert.equal(await page.getByRole('textbox', { name: '话题关键词 1', exact: true }).isDisabled(), true)
   assert.deepEqual(errors, [])
-  console.log('发布台页面回归通过：匿名请求不携带管理身份、OSS压缩预览首屏零原图预取、过期预览单次重签、原图准备后9张一次File[]系统分享、既有成品下载保留、长文折叠和完整复制、关系分页及反向回溯、失效链接收口、后台服务端分页/查询回首页、503创建同键跨刷新恢复、保存版本与脏表单自检阻止、答案非必填提示、发售原键及服务端原命令跨设备恢复、撤回删除恢复、生成原键原版本重试、只读权限隐藏动作、OSS模式CRUD入口、按次签名/下载/手动复制降级/错误不复用旧地址/生成失败门禁。以上使用隔离HTTP夹具，未代表真实手机相册或后端联调验收。')
+  console.log('发布台页面回归通过：匿名请求不携带管理身份、OSS压缩预览首屏零原图预取、过期预览单次重签、原图准备后9张一次File[]系统分享、既有成品下载保留、长文折叠和完整复制、话题独立增删改排序/重放保存读回/显式清空/重复校验/只读权限、逐项只复制关键词且每次重读公开版本、版本及条目变更或失效阻止复制、话题手动复制降级不含#、旧记录空列表、关系分页及反向回溯、失效链接收口、后台服务端分页/查询回首页、503创建同键跨刷新恢复、保存版本与脏表单自检阻止、答案非必填提示、发售原键及服务端原命令跨设备恢复、撤回删除恢复、生成原键原版本重试、只读权限隐藏动作、OSS模式CRUD入口、按次签名/下载/手动复制降级/错误不复用旧地址/生成失败门禁。以上使用隔离HTTP夹具，未代表小红书原生话题绑定、真实手机相册或后端联调验收。')
 } catch (error) {
   console.error({ url: page.url(), text: (await page.textContent('body')).slice(0, 5000), requests: requests.slice(-15), errors })
   throw error

@@ -1,9 +1,11 @@
 import { withoutLegacyTopics } from '../../../publication/media.js'
+import { validateTopicKeywords } from '../../../publication/topics.js'
 const pick = (value, keys) => Object.fromEntries(keys.map(key => [key, value[key] ?? null]))
 export function publicationInput(form) {
   return {
     ...pick(form, ['title', 'postTitle', 'postBody', 'listingDescription', 'remark']),
     postBody: withoutLegacyTopics(form.postBody),
+    topicKeywords: [...(form.topicKeywords || [])],
     products: form.products.map(product => ({
       ...pick(product, ['productId', 'sortOrder', 'questionListStatus', 'expectedQuestionCount', 'evidenceAssetId', 'note']),
       questions: product.questions.map(question => pick(question, ['seq', 'questionId', 'observedQuestionVersion', 'observedContentHash', 'itemLocator', 'answerAvailability', 'answerEvidenceNote']))
@@ -15,6 +17,7 @@ export function publicationInput(form) {
 }
 export function validatePublication(form) {
   if (!form.title?.trim()) throw new Error('请填写资料名称')
+  validateTopicKeywords(form.topicKeywords || [])
   if (form.images.some(item => !/^[1-9]\d*$/.test(String(item.assetId)))) throw new Error('请填写有效的图片资产编号，或移除空行')
   const products = new Set(form.products.map(item => String(item.productId)))
   for (const share of form.baiduShares) {

@@ -20,6 +20,7 @@
               <div class="copy-block"><div class="label-row"><span>正文</span><button @click="copy('BODY', '正文')">复制正文</button></div><p ref="bodyElement" class="post-body" :class="{ collapsed: !expanded }">{{ publication.postBody || '未提供正文' }}</p><button v-if="longBody" class="expand" @click="expanded = !expanded">{{ expanded ? '收起正文' : '展开全文' }}</button></div>
               <div class="copy-block"><div class="label-row"><span>商品上架描述</span><button @click="copy('LISTING_DESCRIPTION', '商品描述')">复制描述</button></div><p>{{ publication.listingDescription || '未提供商品描述' }}</p></div>
             </article>
+            <public-topics :keywords="publication.topicKeywords || []" @copy="copyTopic" />
             <article class="drive-card"><div class="label-row"><h3>百度网盘</h3><button @click="copy('BAIDU', '网盘信息')">复制网盘信息</button></div><div v-for="(share, index) in publication.baiduShares || []" :key="index" class="drive"><p>{{ share.files?.length ? '通过百度网盘分享的文件：' + share.files.map(file => file.remoteFileName).join('、') : '' }}</p><a :href="safeDriveUrl(share.shareUrl)" target="_blank" rel="noopener noreferrer">链接：{{ share.shareUrl }}</a><p v-if="share.extractionCode">提取码：<strong>{{ share.extractionCode }}</strong></p></div><p v-if="!publication.baiduShares?.length">未提供网盘信息</p></article>
             <section class="products"><h2>成品文件</h2><button v-for="item in publication.products || []" :key="item.productId" class="product" @click="downloadProduct(item)"><span>{{ item.title }}<small>{{ item.versionLabel || item.fileName }}</small></span><span>下载 ↓</span></button></section>
             <public-relations :share-code="code" />
@@ -38,6 +39,8 @@ import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { getPublicPublication, getPublicMaterials, getPublicAsset } from '@/api/knowledge/publication-public'
 import { shareCodeFromLocation, mapLimited, imageFilename, shareImages, writeClipboardText, downloadBlob, withoutLegacyTopics } from '@/publication/media'
 import PublicRelations from './PublicRelations.vue'
+import PublicTopics from './PublicTopics.vue'
+import { currentTopicKeyword } from '@/publication/topics'
 const props = defineProps({ shareCode: { type: String, default: '' } })
 const code = computed(() => props.shareCode || shareCodeFromLocation(window.location, document))
 const publication = ref(null), loading = ref(true), loadError = ref(''), tab = ref('images'), expanded = ref(false), longBody = ref(false), bodyElement = ref(null)
@@ -135,6 +138,17 @@ async function copy(kind, label) {
     try { await writeClipboardText(navigator.clipboard, text); toast(`${label}已复制`) }
     catch { manualCopy.value = { label, text: await text }; copyDialog.value.showModal() }
   } catch (failure) { toast(failure.message) }
+}
+async function copyTopic({ keyword, index }) {
+  const request = controller, share = code.value, version = publication.value?.contentVersion
+  try {
+    const text = getPublicPublication(share, request?.signal).then(({ data }) => {
+      if (controller !== request || code.value !== share) throw new Error('资料已切换，请重新选择话题关键词')
+      return currentTopicKeyword(data, version, index, keyword)
+    })
+    try { await writeClipboardText(navigator.clipboard, text); toast('关键词已复制，请在小红书点选候选话题') }
+    catch { manualCopy.value = { label: '话题关键词（不含 #）', text: await text }; copyDialog.value.showModal() }
+  } catch (failure) { if (failure.name !== 'AbortError') toast(failure.message) }
 }
 async function downloadProduct(item) {
   try { const blob = await getPublicAsset(code.value, item.assetId, publication.value.contentVersion); downloadBlob(blob, item.fileName || `${item.title}.pdf`); toast('已请求下载成品文件') }

@@ -5,6 +5,7 @@ import { blankPublication, editablePublication, pendingStorageKey, readPending, 
 import { publicationInput, validatePublication } from '../src/views/knowledge/publication/publicationCommand.js'
 import { mapLimited, shareImages, writeClipboardText, formatBaidu, shareCodeFromLocation, withoutLegacyTopics } from '../src/publication/media.js'
 import { publicAssetUrl } from '../src/api/knowledge/publication-public.js'
+import { validateTopicKeywords, currentTopicKeyword } from '../src/publication/topics.js'
 
 test('unknown sale retains original version and same key after storage reload', () => {
   const values = new Map(), storage = { setItem: (key, value) => values.set(key, value), getItem: key => values.get(key), removeItem: key => values.delete(key) }
@@ -128,4 +129,35 @@ test('only the reported topic footer is omitted from editable and outbound copy'
 test('Baidu plain text handles multiple actual files and absent codes without invented names', () => {
   const shares = [{ shareUrl: 'https://pan.baidu.com/s/first', extractionCode: '', files: [{ remoteFileName: '学生卷.pdf' }, { remoteFileName: '答案卷.pdf' }] }, { shareUrl: 'https://pan.baidu.com/s/second', files: [] }]
   assert.equal(formatBaidu(shares), '通过百度网盘分享的文件：学生卷.pdf、答案卷.pdf\n链接：https://pan.baidu.com/s/first\n\n链接：https://pan.baidu.com/s/second')
+})
+
+test('topic settings preserve independent order, explicit clearing and old-record compatibility', () => {
+  const body = '真实课堂正文，不附加话题。'
+  const detail = { ...blankPublication(), title: '课件', postBody: body, topicKeywords: ['科学课件', '课堂互动'] }
+  const form = editablePublication(detail)
+  form.topicKeywords = moveItem(form.topicKeywords, 1, -1)
+  const input = publicationInput(form)
+  assert.deepEqual(input.topicKeywords, ['课堂互动', '科学课件'])
+  assert.deepEqual(detail.topicKeywords, ['科学课件', '课堂互动'])
+  assert.equal(input.postBody, body)
+  assert.deepEqual(publicationInput({ ...form, topicKeywords: [] }).topicKeywords, [])
+  const legacy = { ...detail }; delete legacy.topicKeywords
+  assert.deepEqual(editablePublication(legacy).topicKeywords, [])
+  assert.deepEqual(editablePublication({ ...legacy, topicKeywords: null }).topicKeywords, [])
+  assert.deepEqual(editablePublication({ ...legacy, postBody: '#自选话题' }).topicKeywords, [], 'old body text is not parsed into settings')
+})
+
+test('topic input rejects invalid rows without treating internal limits as platform rules', () => {
+  for (const keywords of [[''], ['  '], ['#科学'], ['＃科学'], ['科学\n课件'], ['科学\u2028课件'], ['科学\u0085课件'], [' 科学'], ['科学 '], ['科学', '科学'], ['a'.repeat(81)], Array.from({ length: 21 }, (_, index) => `话题${index}`)]) {
+    assert.throws(() => validatePublication({ ...blankPublication(), title: '课件', topicKeywords: keywords }), /话题关键词/)
+  }
+  assert.doesNotThrow(() => validateTopicKeywords(['科学课件', 'Classroom tools', 'classroom tools']))
+})
+
+test('a topic copy requires the current public version and exact selected row, and returns only its keyword', () => {
+  const record = { contentVersion: '90071992547409931', topicKeywords: ['科学课件', '课堂互动'] }
+  assert.equal(currentTopicKeyword(record, '90071992547409931', 1, '课堂互动'), '课堂互动')
+  assert.throws(() => currentTopicKeyword(record, '90071992547409932', 1, '课堂互动'), /资料已更新/)
+  assert.throws(() => currentTopicKeyword({ ...record, topicKeywords: ['课堂互动', '科学课件'] }, record.contentVersion, 1, '课堂互动'), /资料已更新/)
+  assert.throws(() => currentTopicKeyword({ ...record, topicKeywords: [] }, record.contentVersion, 0, '科学课件'), /资料已更新/)
 })

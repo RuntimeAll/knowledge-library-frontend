@@ -5,13 +5,14 @@ export const operationStates = { PENDING: '处理中', SUCCEEDED: '已完成', F
 export const checkStates = { RUNNING: '检查中', PASSED: '通过', BLOCKED: '有待补项', ERROR: '检查失败' }
 export const answerStates = { UNKNOWN: '尚未说明', PROVIDED: '原资料已有答案', NOT_PROVIDED: '确实无答案' }
 export function blankPublication() {
-  return { title: '', postTitle: null, postBody: null, listingDescription: null, remark: null, products: [], referenceSources: [], images: [], baiduShares: [] }
+  return { title: '', postTitle: null, postBody: null, listingDescription: null, remark: null, topicKeywords: [], products: [], referenceSources: [], images: [], baiduShares: [] }
 }
 export function editablePublication(detail) {
   const source = detail.publication || detail
   const result = blankPublication()
   Object.keys(result).forEach(key => { if (source[key] !== undefined) result[key] = JSON.parse(JSON.stringify(source[key])) })
   result.postBody = withoutLegacyTopics(result.postBody)
+  result.topicKeywords ||= []
   return result
 }
 export function operationKey(action) { return `publication-${action}-${crypto.randomUUID()}` }

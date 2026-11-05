@@ -16,7 +16,7 @@
         <p>{{ types[selected.objectType] }} · {{ selected.id }}</p>
         <dl v-if="metadata.length" class="metadata"><template v-for="item in metadata" :key="item.label"><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></template></dl>
         <iframe v-if="documentHtml" :srcdoc="documentHtml" sandbox="" referrerpolicy="no-referrer" title="知识库内容只读预览" />
-        <section v-if="selected.files?.length"><h4>关联文件</h4><a v-for="file in selected.files" :key="`${file.assetId}-${file.role}`" :href="scopedUrl(file.contentUrl)" target="_blank" rel="noopener noreferrer" class="file-link">{{ file.fileName || `文件 ${file.assetId}` }} ↗<small>{{ file.mimeType }} · {{ formatSize(file.byteSize) }}</small></a></section>
+        <section v-if="downloadableFiles.length"><h4>关联文件</h4><a v-for="file in downloadableFiles" :key="`${file.assetId}-${file.role}`" :href="scopedUrl(file.contentUrl)" target="_blank" rel="noopener noreferrer" class="file-link">{{ file.fileName || `文件 ${file.assetId}` }} ↗<small>{{ file.mimeType }} · {{ formatSize(file.byteSize) }}</small></a></section>
         <a v-else-if="fileUrl" :href="fileUrl" target="_blank" rel="noopener noreferrer">查看关联原文件 ↗</a>
         <section v-if="selected.nodes?.length"><h4>关联教材章节</h4><ol class="chapter-list"><li v-for="node in selected.nodes" :key="`${node.kpId}-${node.nodeId}`">{{ node.title }}</li></ol></section>
         <p v-for="issue in selected.missingItems || []" :key="issue.code">{{ issue.message }}</p>
@@ -53,6 +53,7 @@ async function show(item) {
 }
 function relatedTarget(link) { return link.toType === selected.value?.objectType && String(link.toId) === String(selected.value?.id) ? { id: link.fromId, objectType: link.fromType } : { id: link.toId, objectType: link.toType } }
 function scopedUrl(value) { return value?.startsWith(`/public/publications/${props.shareCode}/assets/`) ? publicApiPrefix() + value : undefined }
+const downloadableFiles = computed(() => (selected.value?.files || []).filter(file => scopedUrl(file.contentUrl)))
 const fileUrl = computed(() => scopedUrl(selected.value?.contentUrl))
 const metadata = computed(() => Object.entries({ subject: '学科', sourceKind: '来源类型', questionType: '题型', textbookVersion: '教材版本', grade: '年级', term: '学期', edition: '版次' }).filter(([key]) => selected.value?.[key]).map(([key, label]) => ({ label, value: ({ MATH: '数学', SCIENCE: '科学' })[selected.value[key]] || selected.value[key] })))
 function formatSize(value) { const bytes = Number(value); return Number.isFinite(bytes) && bytes > 0 ? bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB` : '' }

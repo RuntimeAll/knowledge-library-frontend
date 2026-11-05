@@ -8,9 +8,9 @@
         <section class="overview"><h1>{{ publication.title }}</h1><span class="status">已发售</span><p>{{ publication.products?.map(item => item.title).join(' · ') }}</p></section>
         <div class="content">
           <section v-show="tab === 'images'">
-            <div class="section-head"><h2>发布图片 <small>{{ publication.images?.length || 0 }} 张</small></h2><button class="primary" :disabled="preparing || !files.length || sharing" @click="saveAll">{{ preparing ? `准备中 ${prepared}/${imageCount}` : sharing ? '正在打开…' : `保存全部 ${imageCount} 张` }}</button></div>
+            <div class="section-head"><h2>发布图片 <small>{{ publication.images?.length || 0 }} 张</small></h2><button class="primary" :disabled="preparing || !imageCount || sharing" @click="files.length === imageCount ? saveAll() : prepareImages()">{{ preparing ? `准备中 ${prepared}/${imageCount}` : sharing ? '正在打开…' : files.length === imageCount ? `保存全部 ${imageCount} 张` : `准备全部 ${imageCount} 张` }}</button></div>
             <div v-if="mediaError" class="notice" role="alert">{{ mediaError }} <button v-if="!preparing" @click="prepareImages">重新准备</button></div>
-            <div class="image-grid"><article v-for="(item, index) in publication.images" :key="item.assetId"><button class="image-preview" :disabled="!assetUrl(item)" :aria-label="`查看${item.caption || `第${index + 1}张图片`}`" @click="previewImage(item)"><img :src="assetUrl(item)" :alt="item.caption || `第${index + 1}张图片`" loading="lazy" @error="imageError = '有图片暂不可读取，请重新打开资料'" /></button><div class="image-label"><span>{{ item.caption || `图片 ${item.seq || index + 1}` }}</span><button @click="saveOne(item, index)">保存</button></div></article></div>
+            <div class="image-grid"><article v-for="(item, index) in publication.images" :key="item.assetId"><button class="image-preview" :disabled="!displayUrl(item)" :aria-label="`查看${item.caption || `第${index + 1}张图片`}`" @click="previewImage(item)"><img :src="displayUrl(item)" :alt="item.caption || `第${index + 1}张图片`" loading="lazy" decoding="async" referrerpolicy="no-referrer" @error="refreshPreview(item)" /></button><div class="image-label"><span>{{ item.caption || `图片 ${item.seq || index + 1}` }}</span><button @click="saveOne(item, index)">保存</button></div></article></div>
             <p v-if="imageCount && !canBatchShare" class="notice">当前浏览器不支持批量存图，可点开图片后长按保存，或逐张点击保存。</p><p v-if="!imageCount">这份资料尚未提供发布图片。</p><p v-if="imageError" role="alert">{{ imageError }}</p>
           </section>
           <section v-show="tab === 'text'">
@@ -21,7 +21,7 @@
               <div class="copy-block"><div class="label-row"><span>商品上架描述</span><button @click="copy('LISTING_DESCRIPTION', '商品描述')">复制描述</button></div><p>{{ publication.listingDescription || '未提供商品描述' }}</p></div>
             </article>
             <article class="drive-card"><div class="label-row"><h3>百度网盘</h3><button @click="copy('BAIDU', '网盘信息')">复制网盘信息</button></div><div v-for="(share, index) in publication.baiduShares || []" :key="index" class="drive"><p>{{ share.files?.length ? '通过百度网盘分享的文件：' + share.files.map(file => file.remoteFileName).join('、') : '' }}</p><a :href="safeDriveUrl(share.shareUrl)" target="_blank" rel="noopener noreferrer">链接：{{ share.shareUrl }}</a><p v-if="share.extractionCode">提取码：<strong>{{ share.extractionCode }}</strong></p></div><p v-if="!publication.baiduShares?.length">未提供网盘信息</p></article>
-            <section class="products"><h2>成品文件</h2><button v-for="item in publication.products || []" :key="item.productId" class="product" @click="downloadProduct(item)"><span>{{ item.title }}<small>{{ item.versionLabel || item.fileName }}</small></span><span>下载 ↓</span></button></section>
+            <section class="products" aria-label="成品文件" />
             <public-relations :share-code="code" />
           </section>
         </div>
@@ -29,7 +29,7 @@
       </template>
       <div v-if="message" class="toast" role="status">{{ message }}</div>
       <dialog ref="copyDialog" class="copy-dialog"><h3>请长按复制{{ manualCopy.label }}</h3><textarea readonly :value="manualCopy.text" aria-label="完整复制内容" @focus="$event.target.select()" /><button @click="copyDialog.close()">关闭</button></dialog>
-      <dialog ref="imageDialog" class="image-dialog"><button @click="imageDialog.close()">关闭</button><img v-if="preview" :src="assetUrl(preview)" :alt="preview.caption || '发布大图'" /><button v-if="preview" class="primary" @click="saveOne(preview, 0)">保存这张图片</button></dialog>
+      <dialog ref="imageDialog" class="image-dialog"><button @click="imageDialog.close()">关闭</button><img v-if="preview" :src="imageUrls[preview.assetId] || displayUrl(preview)" :alt="preview.caption || '发布大图'" referrerpolicy="no-referrer" @error="refreshPreview(preview)" /><button v-if="preview" class="primary" @click="saveOne(preview, 0)">保存这张图片</button></dialog>
     </main>
   </div>
 </template>
@@ -42,17 +42,18 @@ const props = defineProps({ shareCode: { type: String, default: '' } })
 const code = computed(() => props.shareCode || shareCodeFromLocation(window.location, document))
 const publication = ref(null), loading = ref(true), loadError = ref(''), tab = ref('images'), expanded = ref(false), longBody = ref(false), bodyElement = ref(null)
 const files = ref([]), imageUrls = ref({}), imageFiles = ref({}), prepared = ref(0), preparing = ref(false), sharing = ref(false), mediaError = ref(''), imageError = ref(''), message = ref(''), copyDialog = ref(null), imageDialog = ref(null), preview = ref(null), manualCopy = ref({})
-const canBatchShare = computed(() => files.value.length > 0 && !!navigator.canShare?.({ files: files.value }))
+const canBatchShare = computed(() => typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && (!files.value.length || navigator.canShare({ files: files.value })))
 const imageCount = computed(() => publication.value?.images?.length || 0)
-let controller, mediaController, messageTimer, observer
+let controller, mediaController, messageTimer, observer, previewRefresh
+const previewAttempts = new Set(), singleRequests = new Map()
 watch(code, load, { immediate: true })
 watch(tab, async value => { if (value === 'text') { await nextTick(); measureBody() } })
 onBeforeUnmount(() => { controller?.abort(); mediaController?.abort(); clearTimeout(messageTimer); observer?.disconnect(); clearImages() })
 function toast(text) { message.value = text; clearTimeout(messageTimer); messageTimer = setTimeout(() => { message.value = '' }, 5000) }
 async function load() {
-  controller?.abort(); mediaController?.abort(); clearImages(); publication.value = null; loadError.value = ''; loading.value = true; expanded.value = false; imageError.value = ''
+  controller?.abort(); mediaController?.abort(); clearImages(); previewAttempts.clear(); previewRefresh = null; preview.value = null; imageDialog.value?.close(); publication.value = null; loadError.value = ''; loading.value = true; expanded.value = false; imageError.value = ''
   const request = controller = new AbortController()
-  try { const result = await getPublicPublication(code.value, request.signal); if (controller !== request) return; publication.value = { ...result.data, postBody: withoutLegacyTopics(result.data.postBody) }; loading.value = false; prepareImages(); await nextTick(); measureBody(); observer?.disconnect(); observer = new ResizeObserver(measureBody); if (bodyElement.value) observer.observe(bodyElement.value) }
+  try { const result = await getPublicPublication(code.value, request.signal); if (controller !== request) return; publication.value = { ...result.data, postBody: withoutLegacyTopics(result.data.postBody) }; loading.value = false; await nextTick(); measureBody(); observer?.disconnect(); observer = new ResizeObserver(measureBody); if (bodyElement.value) observer.observe(bodyElement.value) }
   catch (failure) { if (controller === request && failure.name !== 'AbortError') loadError.value = failure.message }
   finally { if (controller === request) loading.value = false }
 }
@@ -60,8 +61,30 @@ function measureBody() {
   const element = bodyElement.value
   if (element && element.clientWidth) longBody.value = element.scrollHeight > parseFloat(getComputedStyle(element).lineHeight) * 4 + 2
 }
-function assetUrl(item) { return imageUrls.value[item.assetId] }
-function clearImages() { Object.values(imageUrls.value).forEach(url => URL.revokeObjectURL(url)); imageUrls.value = {}; imageFiles.value = {}; files.value = [] }
+function displayUrl(item) {
+  const current = publication.value?.images?.find(image => image.assetId === item.assetId) || item
+  const value = current.previewUrl || current.contentUrl
+  if (!value) return undefined
+  try {
+    const url = new URL(value, window.location.origin)
+    return url.protocol === 'https:' || (url.protocol === 'http:' && url.origin === window.location.origin) ? url.href : undefined
+  } catch { return undefined }
+}
+async function refreshPreview(item) {
+  if (!item.previewUrl || previewAttempts.has(item.assetId)) { imageError.value = '有图片暂不可读取，请重新打开资料'; return }
+  previewAttempts.add(item.assetId)
+  const request = controller, version = publication.value?.contentVersion
+  try {
+    const refreshed = previewRefresh ||= getPublicPublication(code.value, request?.signal)
+    const { data } = await refreshed
+    if (controller !== request) return
+    if (String(data.contentVersion) !== String(version)) throw new Error('资料已更新，请重新读取后取图')
+    const next = data.images?.find(image => image.assetId === item.assetId)
+    if (!next?.previewUrl) throw new Error('图片暂不可读取，请重新打开资料')
+    publication.value = { ...publication.value, images: publication.value.images.map(image => image.assetId === item.assetId ? { ...image, previewUrl: next.previewUrl, previewExpiresInSeconds: next.previewExpiresInSeconds } : image) }
+  } catch (failure) { if (controller === request && failure.name !== 'AbortError') imageError.value = failure.message }
+}
+function clearImages() { singleRequests.forEach(request => request.abort()); singleRequests.clear(); Object.values(imageUrls.value).forEach(url => URL.revokeObjectURL(url)); imageUrls.value = {}; imageFiles.value = {}; files.value = [] }
 function safeDriveUrl(value) { try { const url = new URL(value); return url.protocol === 'https:' && url.hostname === 'pan.baidu.com' ? url.href : undefined } catch { return undefined } }
 async function prepareImages() {
   mediaController?.abort(); const request = mediaController = new AbortController(); const share = code.value; const version = publication.value?.contentVersion
@@ -92,13 +115,18 @@ async function saveAll() {
   finally { sharing.value = false }
 }
 async function saveOne(item, index) {
+  const version = publication.value?.contentVersion, share = code.value
+  singleRequests.get(item.assetId)?.abort()
+  const request = new AbortController(); singleRequests.set(item.assetId, request)
   try {
     const file = imageFiles.value[item.assetId]
     if (file && navigator.canShare?.({ files: [file] })) { await shareImages(navigator, [file]); toast('已交给系统处理，请在相册中核对图片'); return }
-    const blob = await getPublicAsset(code.value, item.assetId, publication.value.contentVersion)
+    const blob = await getPublicAsset(share, item.assetId, version, request.signal)
+    if (singleRequests.get(item.assetId) !== request || request.signal.aborted) return
     if (!blob.type.startsWith('image/')) throw new Error('图片暂不可读取')
     downloadBlob(blob, imageFilename(item, index)); toast('已请求保存图片，请在系统下载或相册中查看')
   } catch (failure) { if (failure.name !== 'AbortError') toast(failure.message) }
+  finally { if (singleRequests.get(item.assetId) === request) singleRequests.delete(item.assetId) }
 }
 function previewImage(item) { preview.value = item; imageDialog.value.showModal() }
 async function copy(kind, label) {
@@ -107,10 +135,6 @@ async function copy(kind, label) {
     try { await writeClipboardText(navigator.clipboard, text); toast(`${label}已复制`) }
     catch { manualCopy.value = { label, text: await text }; copyDialog.value.showModal() }
   } catch (failure) { toast(failure.message) }
-}
-async function downloadProduct(item) {
-  try { const blob = await getPublicAsset(code.value, item.assetId, publication.value.contentVersion); downloadBlob(blob, item.fileName || `${item.title}.pdf`); toast('已请求下载成品文件') }
-  catch (failure) { toast(failure.message) }
 }
 </script>
 <style scoped>

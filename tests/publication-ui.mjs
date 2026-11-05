@@ -26,21 +26,31 @@ const page = await context.newPage()
 page.setDefaultTimeout(15000)
 const reportDir = path.resolve('../.runtime/work/prd-012/frontend-ui')
 await mkdir(reportDir, { recursive: true })
-const errors = [], requests = [], commands = []
+const errors = [], requests = [], commands = [], previewRequests = []
 page.on('pageerror', error => errors.push(error.message))
 const shareCode = 'a'.repeat(32), id = '90071992547409931'
 const legacyTopics = '#七年级科学 #科学课件 #课堂互动 #反应时间 #制动距离 #初中科学 #教学资源 #玉米训练营'
 const baiduText = '通过百度网盘分享的文件：学生卷.pdf\n链接：https://pan.baidu.com/s/example\n提取码：ABCD'
 const body = '期中复习，从容易出错的基础题练起。\n\n按知识点整理常见易错题，原题搭配同类练习，哪里薄弱就练哪里。\n学生卷配红色答案，做完方便核对。\n\n学生卷 28 页 + 答案卷 28 页，两份 A4 可打印 PDF。配图为部分试读页，可以先看看。完整文案的最后一句。'
-const images = Array.from({ length: 9 }, (_, index) => ({ assetId: String(810 + index), seq: index + 1, caption: `学生卷 · 第 ${index + 1} 页`, mimeType: 'image/png', byteSize: '68' }))
+const images = Array.from({ length: 9 }, (_, index) => ({ assetId: String(810 + index), seq: index + 1, caption: `学生卷 · 第 ${index + 1} 页`, mimeType: 'image/png', byteSize: '68', contentUrl: `/public/publications/${shareCode}/assets/${810 + index}/content?contentVersion=7` }))
+const withPreviews = generation => images.map(image => ({ ...image, previewUrl: `https://oss.example.invalid/previews/${image.assetId}.webp?x-oss-process=image/resize,w_720/quality,q_75/format,webp&signature=fixture-${generation}`, previewExpiresInSeconds: 600 }))
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jH1sAAAAASUVORK5CYII=', 'base64')
 const publicData = { shareCode, contentVersion: '7', title: '七年级数学 · 期中易错基础练习', status: 'ON_SALE', postTitle: '七上数学｜期中易错基础练习', postBody: `${body}\n\n${legacyTopics}`, listingDescription: '适合浙教版七年级上册数学期中复习。两份可打印 PDF。', images, products: [{ productId: '701', title: '期中练习学生卷', assetId: '880', versionLabel: '第 1 版', fileName: '学生卷.pdf' }], baiduShares: [{ shareUrl: 'https://pan.baidu.com/s/example', extractionCode: 'ABCD', files: [{ productId: '701', remoteFileName: '学生卷.pdf' }] }] }
+let publicReads = 0, previewFailure = null
 let publicAvailable = true, permissions = ['*:*:*'], saves = 0, creates = 0, saleCalls = 0, downloadCalls = 0, downloadFailure = false
 let detail = { id, rowVersion: '3', contentVersion: '2', status: 'PREPARING', shareState: 'NOT_CREATED', title: '界面验证发布资料', postTitle: '发布标题', postBody: '原正文', listingDescription: '上架说明', remark: null, images: [], products: [], referenceSources: [], baiduShares: [], latestCheck: null, permissions: { canEdit: true, canCheck: true, canSale: true, canReconcile: true } }
 let check = null
 const json = (route, data) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(data) })
 await context.route('https://oss.example.invalid/**', async route => {
   assert.equal(route.request().headers().authorization, undefined, 'OSS navigation must never carry the admin bearer token')
+  const url = new URL(route.request().url())
+  if (url.pathname.startsWith('/previews/')) {
+    assert.equal(route.request().headers().referer, undefined, 'preview request must not disclose the publication share URL')
+    assert.match(url.searchParams.get('x-oss-process'), /resize.*quality.*format,webp/)
+    previewRequests.push({ path: url.pathname, signature: url.searchParams.get('signature') })
+    if (previewFailure === 'persistent' || previewFailure === url.searchParams.get('signature')) return route.fulfill({ status: 403, body: 'expired preview' })
+    return route.fulfill({ contentType: 'image/png', body: imageBytes })
+  }
   return route.fulfill({ contentType: 'application/zip', headers: { 'Content-Disposition': 'attachment; filename="publication.zip"' }, body: Buffer.from('synthetic-zip-fixture') })
 })
 await context.route('**/dev-api/**', async route => {
@@ -55,12 +65,13 @@ await context.route('**/dev-api/**', async route => {
     if (pathname.endsWith('/relations')) {
       const type = url.searchParams.get('objectType'), objectId = url.searchParams.get('objectId')
       const row = { id: objectId || (type === 'PRODUCT' ? '701' : '601'), name: `${type === 'PRODUCT' ? '关联学生卷' : '关联计算题'}`, objectType: type, stemHtml: type === 'QUESTION' ? '<p>3 + 4 =</p><script>globalThis.parent.invalid = true</script>' : null, answerHtml: type === 'QUESTION' ? '<p>7</p>' : null, links: [{ type: 'PRODUCT_QUESTION', fromType: 'PRODUCT', fromId: '701', toType: 'QUESTION', toId: '601' }] }
-      row.files = type === 'PRODUCT' ? [{ assetId: '880', fileName: '学生卷.pdf', mimeType: 'application/pdf', byteSize: '2048', role: 'PRODUCT', contentUrl: `/public/publications/${shareCode}/assets/880/content?contentVersion=7` }] : []
+      row.files = type === 'PRODUCT' ? [{ assetId: '880', fileName: '学生卷.pdf', mimeType: 'application/pdf', byteSize: '2048', role: 'PRODUCT', contentUrl: null }] : []
       row.nodes = type === 'OUTLINE' ? [{ kpId: '801', outlineId: '901', nodeId: '902', parentId: null, title: '第一章 有理数', sortOrder: 1 }] : []
       row.textbookVersion = type === 'OUTLINE' ? '浙教版' : null
       return json(route, { code: 200, rows: [row], total: objectId ? 1 : 21 })
     }
-    return json(route, { code: 200, data: publicData })
+    publicReads++
+    return json(route, { code: 200, data: { ...publicData, images: withPreviews(publicReads) } })
   }
   if (pathname === '/getInfo') return json(route, { code: 200, user: { userId: 'ui-actor', userName: 'ui-actor' }, roles: ['admin'], permissions })
   if (pathname === '/getRouters') return json(route, { code: 200, data: [{ path: '/knowledge', component: 'Layout', name: 'Knowledge', meta: { title: '知识库' }, children: [{ path: 'publication', component: 'knowledge/publication/index', name: 'PublicationList', meta: { title: '发布管理' } }] }] })
@@ -115,15 +126,26 @@ await context.route('**/dev-api/**', async route => {
 })
 try {
   await page.goto(`${base}/p/${shareCode}`)
-  await page.getByRole('button', { name: '保存全部 9 张', exact: true }).waitFor()
-  await page.waitForFunction(() => ![...globalThis.document.querySelectorAll('button')].find(button => button.textContent === '保存全部 9 张')?.disabled)
+  await page.getByRole('button', { name: '准备全部 9 张', exact: true }).waitFor()
+  await page.locator('.image-grid img').first().waitFor()
+  await page.waitForFunction(() => [...globalThis.document.querySelectorAll('.image-grid img')].some(image => image.complete && image.naturalWidth > 0))
+  assert.equal(requests.filter(item => item.path.includes('/assets/') && item.path.endsWith('/content')).length, 0, 'rendering previews must not transfer any original images')
+  assert.equal(requests.filter(item => item.path.endsWith('/materials') && item.params.kind === 'IMAGES').length, 0, 'original preparation is user initiated')
+  assert.ok(previewRequests.length > 0)
+  assert.equal(await page.locator('.image-grid img').first().getAttribute('crossorigin'), null, 'native image display requires no OSS CORS')
   assert.equal(requests.filter(item => item.path === '/getInfo').length, 0, 'anonymous page never consults login even with an admin cookie')
   assert.equal(await page.getByRole('button', { name: '标为已发售' }).count(), 0)
+  await page.getByRole('button', { name: '准备全部 9 张', exact: true }).click()
+  await page.getByRole('button', { name: '保存全部 9 张', exact: true }).waitFor()
+  assert.equal(requests.filter(item => item.path.includes('/assets/') && item.path.endsWith('/content')).length, 9)
+  assert.equal(await page.evaluate(() => globalThis.sharedFiles.length), 0, 'async original preparation must not consume the later share gesture')
   await page.getByRole('button', { name: '保存全部 9 张', exact: true }).click()
   assert.equal(await page.evaluate(() => globalThis.sharedFiles.length), 1)
   assert.equal(await page.evaluate(() => globalThis.sharedFiles[0].length), 9)
   await page.screenshot({ path: path.join(reportDir, 'public-images.png'), fullPage: true })
   await page.getByRole('button', { name: '▤ 文案', exact: true }).click()
+  assert.equal(await page.locator('.products .product').count(), 0, 'public product delivery stays blank; Baidu is the delivery channel')
+  assert.equal(await page.locator('.products').textContent(), '')
   await page.getByRole('button', { name: '展开全文', exact: true }).waitFor()
   assert.equal(await page.locator('.post-body').evaluate(element => globalThis.getComputedStyle(element).webkitLineClamp), '4')
   await page.getByRole('button', { name: '复制正文', exact: true }).click()
@@ -146,7 +168,7 @@ try {
   await page.getByRole('button', { name: /关联计算题/ }).click()
   await page.getByRole('button', { name: '成品题单：成品 701 ›', exact: true }).click()
   await page.getByRole('heading', { name: '关联学生卷', exact: true }).waitFor()
-  assert.match(await page.getByRole('link', { name: /学生卷.pdf/ }).getAttribute('href'), /\/public\/publications\/.*\/assets\/880\/content/)
+  assert.equal(await page.getByRole('link', { name: /学生卷.pdf/ }).count(), 0, 'relations do not restore the disabled product download')
   await page.getByRole('button', { name: '关闭', exact: true }).click()
   await page.getByRole('button', { name: '大纲', exact: true }).click()
   await page.getByRole('button', { name: /关联计算题/ }).click()
@@ -154,6 +176,24 @@ try {
   await page.getByText('浙教版', { exact: true }).waitFor()
   const relationRequests = requests.filter(item => item.path.endsWith('/relations'))
   assert.deepEqual(relationRequests.slice(0, 3).map(item => [item.params.objectType, item.params.pageNum]), [['PRODUCT', '1'], ['PRODUCT', '2'], ['QUESTION', '1']])
+  const originalsBeforeRefresh = requests.filter(item => item.path.includes('/assets/') && item.path.endsWith('/content')).length
+  const readsBeforeRefresh = publicReads
+  previewFailure = `fixture-${publicReads + 1}`
+  const expired = await context.newPage()
+  await expired.goto(`${base}/p/${shareCode}`)
+  await expired.waitForFunction(() => [...globalThis.document.querySelectorAll('.image-grid img')].some(image => image.complete && image.naturalWidth > 0))
+  assert.equal(publicReads, readsBeforeRefresh + 2, 'expired previews share one controlled refresh of the same publication version')
+  assert.equal(requests.filter(item => item.path.includes('/assets/') && item.path.endsWith('/content')).length, originalsBeforeRefresh)
+  await expired.close()
+  const readsBeforeFailure = publicReads
+  previewFailure = 'persistent'
+  const unavailablePreview = await context.newPage()
+  await unavailablePreview.goto(`${base}/p/${shareCode}`)
+  await unavailablePreview.getByText('有图片暂不可读取，请重新打开资料', { exact: true }).waitFor()
+  assert.equal(publicReads, readsBeforeFailure + 2, 'repeated image failures may not create a refresh loop')
+  assert.equal(requests.filter(item => item.path.includes('/assets/') && item.path.endsWith('/content')).length, originalsBeforeRefresh, 'a failed compressed preview does not fall back to full originals')
+  await unavailablePreview.close()
+  previewFailure = null
   const fallback = await context.newPage()
   await fallback.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
@@ -276,7 +316,7 @@ try {
   assert.equal(await page.getByRole('button', { name: '撤回准备中', exact: true }).count(), 0)
   assert.equal(await page.getByRole('button', { name: '删除', exact: true }).count(), 0)
   assert.deepEqual(errors, [])
-  console.log('发布台页面回归通过：匿名请求不携带管理身份、9张一次File[]系统分享、长文折叠和完整复制、关系分页及反向回溯、失效链接收口、后台服务端分页/查询回首页、503创建同键跨刷新恢复、保存版本与脏表单自检阻止、答案非必填提示、发售原键及服务端原命令跨设备恢复、撤回删除恢复、生成原键原版本重试、只读权限隐藏动作、OSS模式CRUD入口、按次签名/下载/手动复制降级/错误不复用旧地址/生成失败门禁。以上使用隔离HTTP夹具，未代表真实手机相册或后端联调验收。')
+  console.log('发布台页面回归通过：匿名请求不携带管理身份、OSS压缩预览首屏零原图预取、过期预览单次重签、原图准备后9张一次File[]系统分享、成品下载留空、长文折叠和完整复制、关系分页及反向回溯、失效链接收口、后台服务端分页/查询回首页、503创建同键跨刷新恢复、保存版本与脏表单自检阻止、答案非必填提示、发售原键及服务端原命令跨设备恢复、撤回删除恢复、生成原键原版本重试、只读权限隐藏动作、OSS模式CRUD入口、按次签名/下载/手动复制降级/错误不复用旧地址/生成失败门禁。以上使用隔离HTTP夹具，未代表真实手机相册或后端联调验收。')
 } catch (error) {
   console.error({ url: page.url(), text: (await page.textContent('body')).slice(0, 5000), requests: requests.slice(-15), errors })
   throw error

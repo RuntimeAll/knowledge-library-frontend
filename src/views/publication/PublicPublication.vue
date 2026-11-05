@@ -21,7 +21,7 @@
               <div class="copy-block"><div class="label-row"><span>商品上架描述</span><button @click="copy('LISTING_DESCRIPTION', '商品描述')">复制描述</button></div><p>{{ publication.listingDescription || '未提供商品描述' }}</p></div>
             </article>
             <article class="drive-card"><div class="label-row"><h3>百度网盘</h3><button @click="copy('BAIDU', '网盘信息')">复制网盘信息</button></div><div v-for="(share, index) in publication.baiduShares || []" :key="index" class="drive"><p>{{ share.files?.length ? '通过百度网盘分享的文件：' + share.files.map(file => file.remoteFileName).join('、') : '' }}</p><a :href="safeDriveUrl(share.shareUrl)" target="_blank" rel="noopener noreferrer">链接：{{ share.shareUrl }}</a><p v-if="share.extractionCode">提取码：<strong>{{ share.extractionCode }}</strong></p></div><p v-if="!publication.baiduShares?.length">未提供网盘信息</p></article>
-            <section class="products" aria-label="成品文件" />
+            <section class="products"><h2>成品文件</h2><button v-for="item in publication.products || []" :key="item.productId" class="product" @click="downloadProduct(item)"><span>{{ item.title }}<small>{{ item.versionLabel || item.fileName }}</small></span><span>下载 ↓</span></button></section>
             <public-relations :share-code="code" />
           </section>
         </div>
@@ -135,6 +135,10 @@ async function copy(kind, label) {
     try { await writeClipboardText(navigator.clipboard, text); toast(`${label}已复制`) }
     catch { manualCopy.value = { label, text: await text }; copyDialog.value.showModal() }
   } catch (failure) { toast(failure.message) }
+}
+async function downloadProduct(item) {
+  try { const blob = await getPublicAsset(code.value, item.assetId, publication.value.contentVersion); downloadBlob(blob, item.fileName || `${item.title}.pdf`); toast('已请求下载成品文件') }
+  catch (failure) { toast(failure.message) }
 }
 </script>
 <style scoped>

@@ -144,8 +144,8 @@ try {
   assert.equal(await page.evaluate(() => globalThis.sharedFiles[0].length), 9)
   await page.screenshot({ path: path.join(reportDir, 'public-images.png'), fullPage: true })
   await page.getByRole('button', { name: '▤ 文案', exact: true }).click()
-  assert.equal(await page.locator('.products .product').count(), 0, 'public product delivery stays blank; Baidu is the delivery channel')
-  assert.equal(await page.locator('.products').textContent(), '')
+  assert.equal(await page.locator('.products .product').count(), 1, 'already archived product download is retained')
+  assert.match(await page.locator('.products').textContent(), /期中练习学生卷/)
   await page.getByRole('button', { name: '展开全文', exact: true }).waitFor()
   assert.equal(await page.locator('.post-body').evaluate(element => globalThis.getComputedStyle(element).webkitLineClamp), '4')
   await page.getByRole('button', { name: '复制正文', exact: true }).click()
@@ -316,7 +316,7 @@ try {
   assert.equal(await page.getByRole('button', { name: '撤回准备中', exact: true }).count(), 0)
   assert.equal(await page.getByRole('button', { name: '删除', exact: true }).count(), 0)
   assert.deepEqual(errors, [])
-  console.log('发布台页面回归通过：匿名请求不携带管理身份、OSS压缩预览首屏零原图预取、过期预览单次重签、原图准备后9张一次File[]系统分享、成品下载留空、长文折叠和完整复制、关系分页及反向回溯、失效链接收口、后台服务端分页/查询回首页、503创建同键跨刷新恢复、保存版本与脏表单自检阻止、答案非必填提示、发售原键及服务端原命令跨设备恢复、撤回删除恢复、生成原键原版本重试、只读权限隐藏动作、OSS模式CRUD入口、按次签名/下载/手动复制降级/错误不复用旧地址/生成失败门禁。以上使用隔离HTTP夹具，未代表真实手机相册或后端联调验收。')
+  console.log('发布台页面回归通过：匿名请求不携带管理身份、OSS压缩预览首屏零原图预取、过期预览单次重签、原图准备后9张一次File[]系统分享、既有成品下载保留、长文折叠和完整复制、关系分页及反向回溯、失效链接收口、后台服务端分页/查询回首页、503创建同键跨刷新恢复、保存版本与脏表单自检阻止、答案非必填提示、发售原键及服务端原命令跨设备恢复、撤回删除恢复、生成原键原版本重试、只读权限隐藏动作、OSS模式CRUD入口、按次签名/下载/手动复制降级/错误不复用旧地址/生成失败门禁。以上使用隔离HTTP夹具，未代表真实手机相册或后端联调验收。')
 } catch (error) {
   console.error({ url: page.url(), text: (await page.textContent('body')).slice(0, 5000), requests: requests.slice(-15), errors })
   throw error

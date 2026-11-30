@@ -11,41 +11,50 @@
         <el-table-column label="抽题进度" min-width="120"><template #default="{ row }">{{ label('extractionStatus', row.extractionStatus) }}</template></el-table-column>
       </template>
     </resource-list>
-    <el-dialog v-model="open" :title="`${readonly ? '查看' : form.id ? '编辑' : '新增'}来源`" width="1000px" append-to-body destroy-on-close>
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="115px" :disabled="readonly || saving">
-        <el-form-item label="来源名称" prop="title"><el-input v-model="form.title" maxlength="300" show-word-limit /></el-form-item>
-        <catalog-form :model="form" kind="source" :readonly="readonly" />
-        <el-divider content-position="left">原件信息</el-divider>
-        <el-form-item label="抽题进度"><enum-select v-model="form.extractionStatus" field="extractionStatus" /></el-form-item>
-        <el-form-item label="原始链接"><el-input v-model="form.originUrl" placeholder="原始资料网址，可留空" /></el-form-item>
-        <el-form-item label="来源说明"><el-input v-model="form.originNote" type="textarea" :rows="2" /></el-form-item>
-        <template v-if="isExam">
-          <el-divider content-position="left">原考试身份（与教材适用范围分开）</el-divider>
-          <el-row :gutter="20">
-            <el-col v-for="field in examFields" :key="field.key" :span="12"><el-form-item :label="field.title">
-              <enum-select v-if="field.type === 'enum'" v-model="form.examDetail[field.key]" :field="field.key" clearable />
-              <el-input-number v-else-if="field.type === 'year'" v-model="form.examDetail[field.key]" :min="1900" :max="2100" controls-position="right" />
-              <el-input v-else v-model="form.examDetail[field.key]" maxlength="200" clearable />
-            </el-form-item></el-col>
-            <el-col :span="12"><el-form-item label="考试日期"><el-date-picker v-model="form.examDetail.examDate" type="date" value-format="YYYY-MM-DD" /></el-form-item></el-col>
-          </el-row>
-          <el-form-item label="原卷范围说明"><el-input v-model="form.examDetail.scopeNote" type="textarea" :rows="2" /></el-form-item>
-        </template>
-        <el-form-item label="备注"><el-input v-model="form.remark" type="textarea" /></el-form-item>
-      </el-form>
-      <asset-files v-model="form.assetIds" purpose="SOURCE_ORIGINAL" :editable="!readonly && !saving" @busy="uploading = $event" />
-      <template v-if="isExam && form.id">
-        <el-divider content-position="left">考试来源真实性核实</el-divider>
-        <el-descriptions :column="2" border>
-          <el-descriptions-item label="核实状态">{{ label('authenticityStatus', form.authenticityStatus) }}</el-descriptions-item>
-          <el-descriptions-item label="审核人 / 时间">{{ form.examDetail.verifiedBy || '—' }} / {{ form.examDetail.verifiedAt || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="核实依据" :span="2">{{ form.examDetail.verificationNote || form.verificationNote || '尚未填写' }}</el-descriptions-item>
-        </el-descriptions>
-        <el-alert v-if="form.examDetail.legacyVerification" title="这份来源保留历史核实记录，需要按当前原卷身份和证据规则重新核对。" type="warning" :closable="false" class="mt12" />
-        <el-button v-hasPermi="['knowledge:source:verify']" class="mt12" type="primary" plain :disabled="!readonly" @click="startVerification">核实原卷身份</el-button>
-        <span v-if="!readonly" class="tip">请先保存资料，再从详情进行核实。</span>
+    <el-dialog v-model="open" :title="`${readonly ? '查看' : form.id ? '编辑' : '新增'}来源`" width="min(1000px, calc(100vw - 24px))" append-to-body destroy-on-close>
+      <template v-if="readonly && open">
+        <h2 class="source-detail-title">{{ form.title }}</h2>
+        <source-files-preview :asset-ids="form.assetIds" :attachments="form.attachments" />
       </template>
-      <template v-if="readonly && form.id"><el-divider content-position="left">实际出处与错题收录</el-divider><occurrences :source-id="form.id" /></template>
+      <component :is="readonly ? 'details' : 'div'" :key="form.id" :class="{ 'source-details': readonly }" @toggle="showSourceInfo">
+        <summary v-if="readonly">来源信息</summary>
+        <template v-if="!readonly || sourceInfoOpened">
+          <el-form ref="formRef" :model="form" :rules="rules" label-width="115px" :disabled="readonly || saving">
+            <el-form-item v-if="!readonly" label="来源名称" prop="title"><el-input v-model="form.title" maxlength="300" show-word-limit /></el-form-item>
+            <catalog-form :model="form" kind="source" :readonly="readonly" />
+            <el-divider content-position="left">原件信息</el-divider>
+            <el-form-item label="抽题进度"><enum-select v-model="form.extractionStatus" field="extractionStatus" /></el-form-item>
+            <el-form-item label="原始链接"><el-input v-model="form.originUrl" placeholder="原始资料网址，可留空" /></el-form-item>
+            <el-form-item label="来源说明"><el-input v-model="form.originNote" type="textarea" :rows="2" /></el-form-item>
+            <template v-if="isExam">
+              <el-divider content-position="left">原考试身份（与教材适用范围分开）</el-divider>
+              <el-row :gutter="20">
+                <el-col v-for="field in examFields" :key="field.key" :span="12" :xs="24"><el-form-item :label="field.title">
+                  <enum-select v-if="field.type === 'enum'" v-model="form.examDetail[field.key]" :field="field.key" clearable />
+                  <el-input-number v-else-if="field.type === 'year'" v-model="form.examDetail[field.key]" :min="1900" :max="2100" controls-position="right" />
+                  <el-input v-else v-model="form.examDetail[field.key]" maxlength="200" clearable />
+                </el-form-item></el-col>
+                <el-col :span="12" :xs="24"><el-form-item label="考试日期"><el-date-picker v-model="form.examDetail.examDate" type="date" value-format="YYYY-MM-DD" /></el-form-item></el-col>
+              </el-row>
+              <el-form-item label="原卷范围说明"><el-input v-model="form.examDetail.scopeNote" type="textarea" :rows="2" /></el-form-item>
+            </template>
+            <el-form-item label="备注"><el-input v-model="form.remark" type="textarea" /></el-form-item>
+          </el-form>
+          <asset-files v-if="!readonly" v-model="form.assetIds" purpose="SOURCE_ORIGINAL" :editable="!saving" @busy="uploading = $event" />
+          <template v-if="isExam && form.id">
+            <el-divider content-position="left">考试来源真实性核实</el-divider>
+            <el-descriptions :column="2" border>
+              <el-descriptions-item label="核实状态">{{ label('authenticityStatus', form.authenticityStatus) }}</el-descriptions-item>
+              <el-descriptions-item label="审核人 / 时间">{{ form.examDetail.verifiedBy || '—' }} / {{ form.examDetail.verifiedAt || '—' }}</el-descriptions-item>
+              <el-descriptions-item label="核实依据" :span="2">{{ form.examDetail.verificationNote || form.verificationNote || '尚未填写' }}</el-descriptions-item>
+            </el-descriptions>
+            <el-alert v-if="form.examDetail.legacyVerification" title="这份来源保留历史核实记录，需要按当前原卷身份和证据规则重新核对。" type="warning" :closable="false" class="mt12" />
+            <el-button v-hasPermi="['knowledge:source:verify']" class="mt12" type="primary" plain :disabled="!readonly" @click="startVerification">核实原卷身份</el-button>
+            <span v-if="!readonly" class="tip">请先保存资料，再从详情进行核实。</span>
+          </template>
+          <template v-if="readonly && form.id"><el-divider content-position="left">实际出处与错题收录</el-divider><occurrences :source-id="form.id" /></template>
+        </template>
+      </component>
       <template #footer><el-button v-if="!readonly" type="primary" :loading="saving" :disabled="uploading" @click="save">保存来源</el-button><el-button @click="open = false">{{ readonly ? '关闭' : '取消' }}</el-button></template>
     </el-dialog>
     <el-dialog v-model="verificationOpen" title="核实考试原卷身份" width="750px" append-to-body destroy-on-close>
@@ -60,10 +69,11 @@
     </el-dialog>
   </div>
 </template>
-<script setup name="KnowledgeSource">
+<script setup>
 import ResourceList from '../components/ResourceList.vue'
 import EnumSelect from '../components/EnumSelect.vue'
 import AssetFiles from '../components/AssetFiles.vue'
+import SourceFilesPreview from './SourceFilesPreview.vue'
 import Occurrences from '../components/Occurrences.vue'
 import CatalogForm from '../components/CatalogForm.vue'
 import CatalogFilters from '../components/CatalogFilters.vue'
@@ -72,7 +82,10 @@ import { label } from '../components/labels'
 import { prepareCatalog, catalogPayload, sourceKind, pickFields } from '../components/catalog'
 import { getRecord, saveRecord, knowledgeRequest } from '@/api/knowledge'
 import { ElMessage } from 'element-plus'
+
+defineOptions({ name: 'KnowledgeSource' })
 const listRef = ref(), formRef = ref(), open = ref(false), readonly = ref(false), saving = ref(false), uploading = ref(false), form = ref({})
+const sourceInfoOpened = ref(false)
 const verificationOpen = ref(false), verifying = ref(false), verification = ref({})
 const rules = { title: [{ required: true, message: '请填写来源名称', trigger: 'blur' }] }
 const examFilters = [{key:'examPurpose',title:'考试用途'},{key:'organizerLevel',title:'组织层级'},{key:'paperNature',title:'原卷性质'},{key:'authenticityStatus',title:'核实状态'}]
@@ -87,11 +100,15 @@ const examFields = [
 const isExam = computed(() => form.value.profile?.resourceType === 'EXAM_PAPER' || (form.value.profile?.resourceType === 'UNKNOWN' && form.value.sourceKind === 'EXAM'))
 async function edit(row, view = false) {
   readonly.value = view
+  sourceInfoOpened.value = false
   form.value = prepareCatalog(row?.id ? (await getRecord('source', row.id)).data : { title:'', extractionStatus:'ORIGINAL_ONLY', assetIds:[] }, 'source')
   form.value.assetIds ||= []
   open.value = true
 }
 function detail(row) { return edit(row, true) }
+function showSourceInfo(event) {
+  if (event.currentTarget.open) sourceInfoOpened.value = true
+}
 async function save() {
   if (!(await formRef.value.validate().catch(() => false))) return
   if (form.value.regions.some(region => !region.regionCode)) return ElMessage.warning('请补齐区域或移除空白区域行')
@@ -125,4 +142,24 @@ async function verify() {
   } finally { verifying.value = false }
 }
 </script>
-<style scoped>.mt12 { margin-top:12px; }.tip {font-size:12px;color:#909399;margin-left:12px;}</style>
+<style scoped>
+.mt12 { margin-top:12px; }
+.tip { font-size:12px; color:#909399; margin-left:12px; }
+.source-detail-title {
+  margin: 0 0 16px;
+  color: var(--el-text-color-primary);
+  font-size: 22px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.source-details {
+  margin-top: 20px;
+  border-top: 1px solid var(--el-border-color-light);
+}
+.source-details summary {
+  padding: 12px 0;
+  color: var(--el-text-color-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+</style>

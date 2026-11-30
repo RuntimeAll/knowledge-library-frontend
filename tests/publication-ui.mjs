@@ -6,13 +6,17 @@ import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
 // Synthetic HTTP fixtures exercise the real Vue pages; never call database or OSS.
-const probe = createNetServer()
-await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve))
-const port = probe.address().port
-await new Promise(resolve => probe.close(resolve))
-const server = await createServer({ server: { host: '127.0.0.1', port, strictPort: true, open: false }, logLevel: 'error' })
-await server.listen()
-const base = `http://127.0.0.1:${port}`
+const reuseIsolated = process.argv.includes('--reuse-isolated')
+let port = 5273
+if (!reuseIsolated && !process.argv.includes('--isolated')) {
+  const probe = createNetServer()
+  await new Promise((resolve, reject) => probe.once('error', reject).listen(0, '127.0.0.1', resolve))
+  port = probe.address().port
+  await new Promise(resolve => probe.close(resolve))
+}
+const server = reuseIsolated ? null : await createServer({ server: { host: '127.0.0.1', port, strictPort: true, open: false }, logLevel: 'error' })
+await server?.listen()
+const base = 'http://127.0.0.1:' + port
 const browser = await chromium.launch({ headless: true })
 const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
 await context.addCookies([{ name: 'Admin-Token', value: 'isolated-publication-ui', url: base }])
@@ -35,6 +39,9 @@ const body = '期中复习，从容易出错的基础题练起。\n\n按知识�
 const images = Array.from({ length: 9 }, (_, index) => ({ assetId: String(810 + index), seq: index + 1, caption: `学生卷 · 第 ${index + 1} 页`, mimeType: 'image/png', byteSize: '68', contentUrl: `/public/publications/${shareCode}/assets/${810 + index}/content?contentVersion=7` }))
 const withPreviews = generation => images.map(image => ({ ...image, previewUrl: `https://oss.example.invalid/previews/${image.assetId}.webp?x-oss-process=image/resize,w_720/quality,q_75/format,webp&signature=fixture-${generation}`, previewExpiresInSeconds: 600 }))
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jH1sAAAAASUVORK5CYII=', 'base64')
+const adminPreviewAsset = { assetId: '890', originalName: 'admin-preview.png', contentType: 'image/png', fileSize: imageBytes.length }
+const adminAssetPath = `/knowledge/asset/${adminPreviewAsset.assetId}`
+let adminPreviewSigns = 0
 const publicData = { shareCode, contentVersion: '7', title: '七年级数学 · 期中易错基础练习', status: 'ON_SALE', postTitle: '七上数学｜期中易错基础练习', postBody: `${body}\n\n${legacyTopics}`, topicKeywords: ['科学课件', '课堂互动'], listingDescription: '适合浙教版七年级上册数学期中复习。两份可打印 PDF。', images, products: [{ productId: '701', title: '期中练习学生卷', assetId: '880', versionLabel: '第 1 版', fileName: '学生卷.pdf' }], baiduShares: [{ shareUrl: 'https://pan.baidu.com/s/example', extractionCode: 'ABCD', files: [{ productId: '701', remoteFileName: '学生卷.pdf' }] }] }
 let publicReads = 0, previewFailure = null
 let publicAvailable = true, permissions = ['*:*:*'], saves = 0, creates = 0, saleCalls = 0, downloadCalls = 0, downloadFailure = false
@@ -44,6 +51,11 @@ const json = (route, data) => route.fulfill({ contentType: 'application/json', b
 await context.route('https://oss.example.invalid/**', async route => {
   assert.equal(route.request().headers().authorization, undefined, 'OSS navigation must never carry the admin bearer token')
   const url = new URL(route.request().url())
+  if (url.pathname === '/admin-preview.png') {
+    assert.equal(route.request().headers().referer, undefined, 'admin image preview must not disclose the management URL')
+    if (url.searchParams.get('signature') === 'admin-2') return route.fulfill({ status: 403, body: 'expired preview' })
+    return route.fulfill({ contentType: 'image/png', headers: { 'Content-Disposition': 'attachment; filename="admin-preview.png"' }, body: imageBytes })
+  }
   if (url.pathname.startsWith('/previews/')) {
     assert.equal(route.request().headers().referer, undefined, 'preview request must not disclose the publication share URL')
     assert.match(url.searchParams.get('x-oss-process'), /resize.*quality.*format,webp/)
@@ -60,7 +72,7 @@ await context.route('**/dev-api/**', async route => {
     assert.equal(request.headers().authorization, undefined)
     assert.equal(request.headers().cookie, undefined)
     if (!publicAvailable) return json(route, { code: 404, msg: '该分享资料不可用' })
-    if (pathname.endsWith('/materials')) return json(route, { code: 200, data: url.searchParams.get('kind') === 'IMAGES' ? { kind: 'IMAGES', contentVersion: '7', images, total: 9 } : { text: url.searchParams.get('kind') === 'BODY' ? `${body}\n\n${legacyTopics}` : url.searchParams.get('kind') === 'BAIDU' ? baiduText : '完整复制内容' } })
+    if (pathname.endsWith('/materials')) return json(route, { code: 200, data: url.searchParams.get('kind') === 'IMAGES' ? { kind: 'IMAGES', contentVersion: '7', images, total: 9 } : { contentVersion: publicData.contentVersion, text: url.searchParams.get('kind') === 'BODY' ? `${body}\n\n${legacyTopics}` : url.searchParams.get('kind') === 'BAIDU' ? baiduText : '完整复制内容' } })
     if (pathname.includes('/assets/')) return route.fulfill({ contentType: 'image/png', body: imageBytes })
     if (pathname.endsWith('/relations')) {
       const type = url.searchParams.get('objectType'), objectId = url.searchParams.get('objectId')
@@ -77,6 +89,11 @@ await context.route('**/dev-api/**', async route => {
   if (pathname === '/getRouters') return json(route, { code: 200, data: [{ path: '/knowledge', component: 'Layout', name: 'Knowledge', meta: { title: '知识库' }, children: [{ path: 'publication', component: 'knowledge/publication/index', name: 'PublicationList', meta: { title: '发布管理' } }] }] })
   if (pathname.startsWith('/system/dict/data/type/')) return json(route, { code: 200, data: [] })
   if (pathname === '/knowledge/outline/options') return json(route, { code: 200, data: { grades: [], terms: [], textbookVersions: [] } })
+  if (pathname === adminAssetPath) return json(route, { code: 200, data: adminPreviewAsset })
+  if (pathname === `${adminAssetPath}/preview`) {
+    assert.equal(request.headers().authorization, 'Bearer isolated-publication-ui')
+    return json(route, { code: 200, data: { url: `https://oss.example.invalid/admin-preview.png?signature=admin-${++adminPreviewSigns}`, contentType: 'image/png', expiresInSeconds: 600 } })
+  }
   if (pathname === '/knowledge/publications' && method === 'GET') return json(route, { code: 200, rows: [{ ...detail, title: `${detail.title} · 第${url.searchParams.get('pageNum')}页` }], total: 45 })
   if (pathname === '/knowledge/publications' && method === 'POST') {
     const command = request.postDataJSON(); commands.push({ action: 'create', command }); creates++
@@ -171,6 +188,9 @@ try {
   assert.equal(publicReads, readsBeforeTopics + 2, 'every topic copy rechecks the current public record')
   assert.equal(await page.locator('.post-body').textContent(), body, 'topic copy never appends keywords to the body')
   publicData.contentVersion = '8'
+  await page.getByRole('button', { name: '复制正文', exact: true }).click()
+  await page.getByText('资料已更新，请重新读取后复制', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => globalThis.copiedText.length), 3, 'a stale page cannot copy another version of the body')
   await page.getByRole('button', { name: '复制关键词：科学课件', exact: true }).click()
   await page.getByText('资料已更新，请重新读取后复制话题关键词', { exact: true }).waitFor()
   assert.equal(await page.evaluate(() => globalThis.copiedText.length), 3, 'stale topics may not be copied')
@@ -220,9 +240,26 @@ try {
   await fallback.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
     Object.defineProperty(navigator, 'canShare', { configurable: true, value: undefined })
+    Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: undefined })
+    Object.defineProperty(globalThis.HTMLDialogElement.prototype, 'showModal', { configurable: true, value: undefined })
   })
   await fallback.goto(`${base}/p/${shareCode}`)
-  await fallback.getByText('当前浏览器不支持批量存图，可点开图片后长按保存，或逐张点击保存。', { exact: true }).waitFor()
+  await fallback.getByText('当前浏览器不支持批量存图。可逐张点击保存，或点开图片后选择「打开原图」并长按保存。', { exact: true }).waitFor()
+  assert.equal(await fallback.getByRole('button', { name: '准备全部 9 张', exact: true }).count(), 0)
+  await fallback.locator('.image-preview').first().click()
+  await fallback.locator('.image-dialog[open]').waitFor()
+  const original = fallback.getByRole('link', { name: '打开原图', exact: true })
+  const originalPath = '/dev-api' + images[0].contentUrl
+  assert.equal(await original.getAttribute('href'), originalPath)
+  assert.match(await original.getAttribute('rel'), /noreferrer/)
+  const originalResponse = context.waitForEvent('response', response => response.url() === base + originalPath)
+  const originalTab = fallback.waitForEvent('popup')
+  await original.click()
+  const [originalBytes, originalPage] = await Promise.all([originalResponse, originalTab])
+  assert.equal(originalBytes.headers()['content-type'], 'image/png')
+  assert.deepEqual(await originalBytes.body(), imageBytes, 'native original image keeps the archived bytes')
+  await originalPage.close()
+  await fallback.locator('.image-dialog').getByRole('button', { name: '关闭', exact: true }).click()
   const [saved] = await Promise.all([fallback.waitForEvent('download'), fallback.locator('.image-label').first().getByRole('button', { name: '保存', exact: true }).click()])
   assert.match(saved.suggestedFilename(), /发布图片\.png$/)
   await fallback.getByRole('button', { name: '▤ 文案', exact: true }).click()
@@ -247,6 +284,9 @@ try {
   await page.getByRole('button', { name: '复制关键词：科学课件', exact: true }).click()
   await page.getByText('该分享资料不可用', { exact: true }).waitFor()
   assert.equal(await page.evaluate(() => globalThis.copiedText.length), 1, 'unavailable public records cannot reuse displayed topic text')
+  await page.getByRole('button', { name: '复制正文', exact: true }).click()
+  await page.getByText('该分享资料不可用', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => globalThis.copiedText.length), 1, 'revoked material cannot reuse displayed text')
   await page.reload()
   await page.getByRole('heading', { name: '资料暂不可用' }).waitFor()
   assert.equal(await page.locator('.bottom-tabs').count(), 0)
@@ -366,17 +406,42 @@ try {
   await page.getByRole('tab', { name: '自检与操作结果', exact: true }).click()
   await page.getByRole('button', { name: '重试生成发布包', exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: '下载发布包', exact: true }).count(), 0)
-  detail = { ...detail, status: 'PREPARING', shareState: 'DISABLED', latestOperation: null, topicKeywords: ['科学课件'] }
-  permissions = ['knowledge:publication:list', 'knowledge:publication:query']
+  detail = { ...detail, status: 'PREPARING', shareState: 'DISABLED', latestOperation: null, topicKeywords: ['科学课件'], images: [{ assetId: adminPreviewAsset.assetId, sortOrder: 1 }] }
+  permissions = ['knowledge:publication:list', 'knowledge:publication:query', 'knowledge:asset:query']
   await page.reload()
   await page.locator('.share-line').waitFor()
   assert.equal(await page.getByRole('button', { name: '撤回准备中', exact: true }).count(), 0)
   assert.equal(await page.getByRole('button', { name: '删除', exact: true }).count(), 0)
   assert.equal(await page.getByRole('button', { name: '添加话题关键词', exact: true }).isDisabled(), true)
   assert.equal(await page.getByRole('textbox', { name: '话题关键词 1', exact: true }).isDisabled(), true)
+  await page.getByRole('tab', { name: '发布图文 / 参考来源', exact: true }).click()
+  const assetRow = page.getByRole('row').filter({ hasText: adminPreviewAsset.originalName })
+  const openPreview = assetRow.getByRole('button', { name: '预览', exact: true })
+  await openPreview.waitFor()
+  assert.equal(adminPreviewSigns, 0, 'the admin asset table does not sign previews before a user opens one')
+  const originalPreview = page.getByRole('dialog', { name: '原件预览', exact: true })
+  const image = originalPreview.getByRole('img', { name: adminPreviewAsset.originalName, exact: true })
+  await openPreview.click()
+  await image.waitFor()
+  assert.equal(await image.evaluate(element => element.decode().then(() => element.naturalWidth)), 1, 'attachment headers do not prevent the preview image from decoding')
+  await originalPreview.locator('.el-loading-mask').waitFor({ state: 'hidden' })
+  assert.equal(await originalPreview.getByRole('button', { name: '下载原件', exact: true }).count(), 0, 'query permission does not grant download')
+  const closePreview = originalPreview.getByRole('button', { name: '关闭', exact: true })
+  await closePreview.click()
+  await originalPreview.waitFor({ state: 'hidden' })
+
+  await openPreview.click()
+  await originalPreview.getByText(/图片预览加载失败/).waitFor()
+  await originalPreview.getByRole('button', { name: '重试预览', exact: true }).click()
+  await image.waitFor()
+  assert.equal(await image.evaluate(element => element.decode().then(() => element.naturalWidth)), 1)
+  assert.equal(adminPreviewSigns, 3, 'retry obtains a fresh preview URL')
+  assert.equal(requests.filter(item => item.path === `${adminAssetPath}/content`).length, 0, 'image preview uses its query endpoint, not the privileged content endpoint')
+  await closePreview.click()
   assert.deepEqual(errors, [])
+  console.log('后台原件预览回归通过：仅查询权限可看图、附件响应可解码、预览失败后可用新签名重试。')
   console.log('发布台页面回归通过：匿名请求不携带管理身份、OSS压缩预览首屏零原图预取、过期预览单次重签、原图准备后9张一次File[]系统分享、既有成品下载保留、长文折叠和完整复制、话题独立增删改排序/重放保存读回/显式清空/重复校验/只读权限、逐项只复制关键词且每次重读公开版本、版本及条目变更或失效阻止复制、话题手动复制降级不含#、旧记录空列表、关系分页及反向回溯、失效链接收口、后台服务端分页/查询回首页、503创建同键跨刷新恢复、保存版本与脏表单自检阻止、答案非必填提示、发售原键及服务端原命令跨设备恢复、撤回删除恢复、生成原键原版本重试、只读权限隐藏动作、OSS模式CRUD入口、按次签名/下载/手动复制降级/错误不复用旧地址/生成失败门禁。以上使用隔离HTTP夹具，未代表小红书原生话题绑定、真实手机相册或后端联调验收。')
 } catch (error) {
   console.error({ url: page.url(), text: (await page.textContent('body')).slice(0, 5000), requests: requests.slice(-15), errors })
   throw error
-} finally { await context.close(); await browser.close(); await server.close() }
+} finally { await context.close(); await browser.close(); await server?.close() }

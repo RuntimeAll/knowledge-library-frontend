@@ -28,7 +28,7 @@
     </el-steps>
     <el-collapse class="restore-panel">
       <el-collapse-item title="查看或恢复已提交的导入批次" name="restore">
-        <el-form inline @submit.prevent="loadBatch">
+        <el-form inline @submit.prevent="loadSavedBatch">
           <el-form-item label="批次编号">
             <el-input
               v-model="batchLookup"
@@ -42,7 +42,8 @@
               type="primary"
               plain
               :loading="readingBatch"
-              @click="loadBatch"
+              :disabled="busy || !!pendingImport"
+              @click="loadSavedBatch"
             >
               读取批次结果
             </el-button>
@@ -75,7 +76,9 @@
         导出母题 / 原题资源包
       </el-button>
     </div>
-    <el-alert v-if="pendingImport" :title="`此提交尚未完整确认，已保留原文件与提交标识 ${pendingImport.fields.idempotencyKey}，请按原请求重试。`" type="warning" :closable="false" class="mb8" />
+    <el-alert v-if="pendingImport && importPhase !== 'sending'" :title="pendingNotice" type="warning" :closable="false" class="mb8">
+      <p>原文件和提交标识仍保留：{{ pendingImport.fields.idempotencyKey }}</p>
+    </el-alert>
     <el-alert v-if="importFailure" :title="importFailure" type="error" :closable="false" class="mb8" />
     <el-form label-width="110px" :disabled="busy || !!pendingImport">
       <el-collapse class="mb8">
@@ -208,13 +211,18 @@
     <import-batch-result v-if="result" :result="result" :busy="busy" :resuming="resuming" :lease-active="!!leaseActive" :recovery-notice="recoveryNotice" @refresh="refreshResult" @resume="resumeBatch" />
     <template #footer>
       <el-button
+        v-if="!pendingImport || importPhase === 'sending'"
         type="primary"
         :loading="busy"
-        :disabled="!htmlFile || !!preflightError"
+        :disabled="!htmlFile || !!preflightError || readingBatch || !!currentReceipt"
         @click="submit"
       >
-        {{ pendingImport ? '按原请求重试上传' : '上传并导入' }}
+        上传并导入
       </el-button>
+      <template v-else>
+        <el-button :loading="importPhase === 'checking'" :disabled="busy || !canLookupImport" @click="recoverImport">按提交标识查回</el-button>
+        <el-button v-if="canRetryImport" type="primary" :disabled="busy" @click="retryImport">按原请求重试上传</el-button>
+      </template>
       <el-button :disabled="busy" @click="open = false">关闭</el-button>
     </template>
   </el-dialog>
@@ -223,6 +231,7 @@
 import { saveAs } from 'file-saver'
 import {
   importHtml,
+  getImportByKey,
   knowledgeRequest,
   exportQuestions,
   resumeImport
@@ -236,6 +245,8 @@ import ImportBatchResult from './ImportBatchResult.vue'
 import { calculationPreflight, derivePreflight } from './importReview'
 import { knownReviewRejection } from './reviewState'
 import { createRequestGeneration } from '@/utils/request-generation'
+import { isConfirmedBusinessError } from '@/utils/business-error'
+import { checkPermi } from '@/utils/permission'
 import useUserStore from '@/store/modules/user'
 import { questionLayoutCss } from './questionLayout'
 import { exchangeExamples } from './exchangeExamples'
@@ -282,29 +293,47 @@ const batchLookup = ref(''),
   leaseNow = ref(Date.now())
 let leaseTimer
 const user = useUserStore()
-const pendingImport = shallowRef(null), importFailure = ref('')
+const pendingImport = shallowRef(null), importFailure = ref(''), importPhase = ref('')
+const importRequests = createRequestGeneration()
 watch(() => [user.id, user.name], () => {
-  pendingImport.value = null; importFailure.value = ''; open.value = false; result.value = null
+  pendingImport.value = null; importFailure.value = ''; importPhase.value = ''; open.value = false; result.value = null
+  busy.value = false; readingBatch.value = false; resuming.value = false; importRequests.invalidate()
   previewRequests.invalidate(); batchRequests.invalidate(); schemaRequests.invalidate()
 })
 const lastBatchKey = computed(() => `knowledge:last-import-batch:${user.id || user.name}`)
 const previewRequests = createRequestGeneration(), batchRequests = createRequestGeneration(), schemaRequests = createRequestGeneration()
 watch(open, (visible) => {
   clearInterval(leaseTimer)
-  if (!visible) { previewRequests.invalidate(); batchRequests.invalidate(); schemaRequests.invalidate() }
+  if (!visible) { previewRequests.invalidate(); batchRequests.invalidate(); schemaRequests.invalidate(); readingBatch.value = false }
   leaseNow.value = Date.now()
   if (visible)
     leaseTimer = setInterval(() => {
       leaseNow.value = Date.now()
     }, 1000)
 })
-onBeforeUnmount(() => { clearInterval(leaseTimer); previewRequests.invalidate(); batchRequests.invalidate(); schemaRequests.invalidate() })
-const leaseActive = computed(
-  () =>
-    result.value?.leaseUntil &&
-    Date.parse(String(result.value.leaseUntil).replace(' ', 'T')) >
-      leaseNow.value
-)
+onBeforeUnmount(() => { clearInterval(leaseTimer); importRequests.invalidate(); previewRequests.invalidate(); batchRequests.invalidate(); schemaRequests.invalidate() })
+const leaseActive = computed(() => {
+  if (!result.value?.leaseUntil) return false
+  const value = String(result.value.leaseUntil)
+  // The existing JSON Date format has no zone and is serialized in GMT+8.
+  const date = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value) ? value.replace(' ', 'T') + '+08:00' : value
+  const expires = Date.parse(date)
+  return !Number.isFinite(expires) || expires > leaseNow.value
+})
+const canLookupImport = computed(() => checkPermi(['knowledge:import:query']))
+const canRetryImport = computed(() => canLookupImport.value && (importPhase.value === 'missing'
+  || (importPhase.value === 'receiving' && !leaseActive.value)))
+const currentReceipt = computed(() => htmlFile.value && result.value?.idempotencyKey === idempotencyKey.value.trim()
+  && result.value)
+const pendingNotice = computed(() => {
+  if (!canLookupImport.value) return '当前账号没有导入查询权限，无法确认原批次，请联系管理员。'
+  if (importPhase.value === 'checking') return '正在按原提交标识查回导入结果。'
+  if (importPhase.value === 'missing') return '当前账号暂未查到此批次；可核对后用原文件和原提交标识重试。'
+  if (importPhase.value === 'receiving') return leaseActive.value
+    ? '服务器正在接收这批文件。请稍后查回，接收期间不能再次上传。'
+    : '原批次未收齐文件；可按原请求补传。'
+  return '暂时无法确认导入结果，请先查回原批次。'
+})
 const recoveryNotice = computed(() => {
   if (result.value?.status === 'RECEIVING')
     return '原输入尚未接收完整。请使用原提交入口重传相同请求，保留原提交标识和全部资源；此状态不能直接恢复处理。'
@@ -535,33 +564,90 @@ async function exportOriginal() {
   }
 }
 async function submit() {
-  if (busy.value || !htmlFile.value || preflightError.value) return
+  if (busy.value || readingBatch.value || pendingImport.value || currentReceipt.value || !htmlFile.value || preflightError.value) return
   if (!idempotencyKey.value.trim()) return ElMessage.warning('请填写提交标识')
-  const accountKey = lastBatchKey.value
-  if (!pendingImport.value) pendingImport.value = {
+  pendingImport.value = {
     file: htmlFile.value,
     resources: resourceFiles.value.map(item => item.raw),
     fields: { idempotencyKey: idempotencyKey.value.trim(), sourceId: sourceIds.value[0] }
   }
+  await withPendingImport(sendImport)
+}
+async function recoverImport() {
+  await withPendingImport(lookupOriginalImport)
+}
+async function retryImport() {
+  if (!canRetryImport.value) return
+  await withPendingImport(async (submission, current) => {
+    if (await lookupOriginalImport(submission, current) && current()) await sendImport(submission, current)
+  })
+}
+async function withPendingImport(run) {
+  if (busy.value || readingBatch.value || !pendingImport.value) return
   const submission = pendingImport.value
+  const ticket = importRequests.start()
+  const current = () => importRequests.current(ticket) && pendingImport.value === submission
   busy.value = true; importFailure.value = ''
   try {
-    const batch = (await importHtml(submission.file, submission.resources, submission.fields)).data
-    if (lastBatchKey.value !== accountKey) return
-    if (!batch?.batchId) throw new Error('未取得批次回执，请保留原请求重试')
-    pendingImport.value = batch.status === 'RECEIVING' ? submission : null
-    applyBatch(batch)
-    emit('completed', result.value)
-  } catch (failure) {
-    if (lastBatchKey.value !== accountKey) return
-    if (knownReviewRejection(failure)) pendingImport.value = null
-    importFailure.value = failure.message || '提交结果未知，请保留原文件与提交标识重试'
+    await run(submission, current)
   } finally {
-    busy.value = false
+    if (importRequests.current(ticket)) busy.value = false
+  }
+}
+function acceptImportReceipt(batch, submission) {
+  if (typeof batch?.batchId !== 'string' || !/^[1-9]\d*$/.test(batch.batchId) || batch.idempotencyKey !== submission.fields.idempotencyKey
+    || !['RECEIVING', 'PROCESSING', 'SUCCESS', 'PARTIAL', 'FAILED'].includes(batch.status)) {
+    throw new Error('未收到与原提交标识一致的批次回执')
+  }
+  applyBatch(batch)
+  leaseNow.value = Date.now()
+  importPhase.value = batch.status === 'RECEIVING' ? 'receiving' : ''
+  if (batch.status !== 'RECEIVING') pendingImport.value = null
+  emit('completed', batch)
+}
+async function sendImport(submission, current) {
+  importPhase.value = 'sending'
+  try {
+    const { data } = await importHtml(submission.file, submission.resources, submission.fields)
+    if (current()) acceptImportReceipt(data, submission)
+  } catch (failure) {
+    if (!current()) return
+    if (knownReviewRejection(failure)) {
+      pendingImport.value = null
+      importPhase.value = ''
+      importFailure.value = failure.message
+    } else {
+      await lookupOriginalImport(submission, current)
+    }
+  }
+}
+async function lookupOriginalImport(submission, current) {
+  if (!canLookupImport.value) {
+    importPhase.value = 'blocked'
+    return false
+  }
+  importPhase.value = 'checking'
+  try {
+    const { data } = await getImportByKey(submission.fields.idempotencyKey)
+    if (!current()) return false
+    acceptImportReceipt(data, submission)
+    return importPhase.value === 'receiving' && !leaseActive.value
+  } catch (failure) {
+    if (!current()) return false
+    // Only the import service's confirmed account-scoped miss allows a same-key retry.
+    const missing = isConfirmedBusinessError(failure) && failure.businessCode === 404
+      && failure.message === '导入批次不存在或无权读取' && !currentReceipt.value
+    importPhase.value = missing ? 'missing' : 'blocked'
+    if (!missing) importFailure.value = `原批次暂未查回：${failure.message || '请稍后再试'}`
+    return missing
   }
 }
 async function refreshResult() {
+  if (pendingImport.value) return recoverImport()
   await loadBatch(result.value.batchId)
+}
+async function loadSavedBatch() {
+  if (canLookupImport.value && !busy.value && !pendingImport.value) await loadBatch()
 }
 function applyBatch(batch) {
   result.value = batch
@@ -601,23 +687,29 @@ async function loadBatch(id) {
   }
 }
 async function resumeBatch() {
+  if (busy.value || !result.value) return
+  const ticket = importRequests.start()
   resuming.value = true
   busy.value = true
   try {
-    if (!(await loadBatch(result.value.batchId))) return
+    if (!(await loadBatch(result.value.batchId)) || !importRequests.current(ticket)) return
     leaseNow.value = Date.now()
     if (result.value.status !== 'PROCESSING' || !result.value.inputReady)
       return ElMessage.info('该批次当前无需恢复，请查看最新结果')
     if (leaseActive.value)
       return ElMessage.warning('批次仍在执行，请稍后刷新结果')
-    applyBatch((await resumeImport(result.value.batchId)).data)
+    const { data } = await resumeImport(result.value.batchId)
+    if (!importRequests.current(ticket)) return
+    applyBatch(data)
     emit('completed', result.value)
     ElMessage.success('已完成恢复，请核对逐题结果')
   } catch {
     /* Request interceptor displays the server error. */
   } finally {
-    busy.value = false
-    resuming.value = false
+    if (importRequests.current(ticket)) {
+      busy.value = false
+      resuming.value = false
+    }
   }
 }
 defineExpose({ show })

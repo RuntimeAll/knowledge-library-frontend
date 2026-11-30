@@ -41,7 +41,17 @@
           }}
         </template>
       </el-table-column>
-      <el-table-column label="分值" prop="score" width="70" />
+      <el-table-column label="原卷分值" width="95">
+        <template #default="{ row }">{{ row.score ?? '—' }}</template>
+      </el-table-column>
+      <el-table-column v-if="hasPartScores" label="原卷小问分值" min-width="145">
+        <template #default="{ row }">
+          <span v-if="!row.v2PartScores?.length">—</span>
+          <div v-for="part in row.v2PartScores" :key="part.partKey">
+            {{ part.partKey }} · {{ part.score }} 分
+          </div>
+        </template>
+      </el-table-column>
       <el-table-column label="核实" width="110">
         <template #default="{ row }">
           {{ label('matchStatus', row.matchStatus) }}
@@ -319,6 +329,7 @@ async function linkEvidence(ids) {
     evidenceLinking.value = false
   }
 }
+const hasPartScores = computed(() => rows.value.some(row => row.v2PartScores?.length))
 let listGeneration = 0
 async function load() {
   const ticket = ++listGeneration

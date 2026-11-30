@@ -10,7 +10,7 @@
             </el-select>
           </el-form-item>
           <template-fields v-if="version" v-model="form.parameters" :fields="version.fieldSchema || []" />
-          <el-form-item label="资料类型" required><enum-select v-model="form.resourceType" field="resourceType" :exclude-values="['UNKNOWN']" /></el-form-item>
+          <el-form-item label="成品分类" required><enum-select v-model="form.resourceType" field="resourceType" :exclude-values="['UNKNOWN']" /></el-form-item>
           <el-form-item label="教材范围" required><outline-scopes v-model="form.outlineScopes" /></el-form-item>
           <el-form-item label="成品角色" required>
             <el-checkbox-group v-model="form.outputRoles"><el-checkbox v-for="role in roles" :key="role" :value="role">{{ label('audienceRole', role) }}</el-checkbox></el-checkbox-group>
@@ -29,9 +29,9 @@
               </template>
             </div>
           </el-form-item>
-          <el-form-item label="题单来源"><el-radio-group v-model="selectionMode"><el-radio value="QUESTIONS">按栏目明确选题</el-radio><el-radio value="MATERIAL">已有专项题单</el-radio></el-radio-group></el-form-item>
+          <el-form-item label="题单来源"><el-radio-group v-model="selectionMode"><el-radio value="QUESTIONS">按栏目明确选题</el-radio><el-radio value="MATERIAL">已有历史题单</el-radio></el-radio-group></el-form-item>
           <template v-if="selectionMode === 'MATERIAL'">
-            <el-form-item label="专项" required><record-picker v-model="materialIds" type="material" :multiple="false" @change="selectMaterial" /></el-form-item>
+            <el-form-item label="历史题单" required><record-picker v-model="materialIds" type="material" :multiple="false" @change="selectMaterial" /></el-form-item>
             <el-alert v-if="material" :title="`${material.title} · ${material.questionIds?.length || material.questions?.length || 0} 个内容单位，按保存的顺序生成`" :closable="false" />
           </template>
           <template v-else>
@@ -109,7 +109,8 @@ async function show(options = {}) {
   form.value.idempotencyKey = pending?.idempotencyKey || newKey(); sectionNumber = form.value.sections.length
   material.value = null; materialIds.value = []; selectionMode.value = form.value.materialId ? 'MATERIAL' : 'QUESTIONS'
   open.value = true; templateLoading.value = true
-  try { templates.value = (await getTemplateOptions()).data || []; if (form.value.templateVersionId) await loadTemplate(!options.request) }
+  try { templates.value = ((await getTemplateOptions()).data || []).filter(item => item.schemaVersion == null || item.schemaVersion === 'kb-layout-template/v1'); if (form.value.templateVersionId) await loadTemplate(!options.request) }
+  catch (error) { ElMessage.error(error.message || '无法读取原生打印模板，请重试') }
   finally { templateLoading.value = false }
   if (options.materialId || form.value.materialId) { materialIds.value = [options.materialId || form.value.materialId]; selectionMode.value = 'MATERIAL'; if (!pending) await selectMaterial() }
   if (pending) ElMessage.warning('已恢复上次未确认的请求，请按原提交编号重试取得原任务')
@@ -119,6 +120,7 @@ async function loadTemplate(useDefaults) {
   const ticket = ++generation
   const selected = (await getExperienceVersion(form.value.templateVersionId)).data
   if (ticket !== generation) return
+  if (selected.schemaVersion != null && selected.schemaVersion !== 'kb-layout-template/v1') { version.value = null; form.value.templateVersionId = undefined; throw new Error('源模板请在资料模板中查看与下载原件复用，不能直接提交原生 PDF 生成') }
   version.value = selected
   if (useDefaults) form.value.parameters = { ...Object.fromEntries((selected.fieldSchema || []).filter(f => f.defaultValue !== undefined).map(f => [f.key, f.defaultValue])), ...(selected.defaultValues || {}) }
 }
@@ -180,7 +182,7 @@ function changeTab(name) { if (name === 'json') jsonText.value = JSON.stringify(
 async function applyJson() {
   try {
     const value = JSON.parse(jsonText.value)
-    if (!value || Array.isArray(value) || !value.templateVersionId || !Array.isArray(value.outlineScopes) || !Array.isArray(value.outputRoles) || (!value.materialId && !Array.isArray(value.sections))) throw new Error('请提供模板版本、教材范围、成品角色以及题单或专项')
+    if (!value || Array.isArray(value) || !value.templateVersionId || !Array.isArray(value.outlineScopes) || !Array.isArray(value.outputRoles) || (!value.materialId && !Array.isArray(value.sections))) throw new Error('请提供模板版本、教材范围、成品角色以及栏目题单或历史题单')
     if (value.parameters != null && (typeof value.parameters !== 'object' || Array.isArray(value.parameters))) throw new Error('parameters 必须是字段与值组成的 JSON 对象')
     if (value.sections != null && (!Array.isArray(value.sections) || value.sections.some(section => !section || !section.key || !Array.isArray(section.questionRefs) || section.questionRefs.some(item => !item?.questionId || item.rowVersion == null)))) throw new Error('每个栏目需提供 key 和 questionRefs，每题需提供 questionId 与 rowVersion')
     if (value.previousOutputs != null && (!Array.isArray(value.previousOutputs) || value.previousOutputs.some(item => !roles.includes(item?.outputKey) || !item.productId || item.rowVersion == null))) throw new Error('previousOutputs 中每项需提供相同角色的 outputKey、productId 和 rowVersion')
@@ -197,7 +199,7 @@ async function prepare() {
   if (revisionLoading.value) { ElMessage.warning('请等待读取前版成品'); return null }
   if (revisionEnabled.value && !request.previousOutputs?.length) { ElMessage.warning('请选择要延续修订的成品角色'); return null }
   if (!request.templateVersionId || !request.idempotencyKey || !request.outlineScopes.length || !request.outputRoles.length) { ElMessage.warning('请填写模板、教材范围、成品角色和提交编号'); return null }
-  if (selectionMode.value === 'MATERIAL' && !request.materialId) { ElMessage.warning('请选择专项'); return null }
+  if (selectionMode.value === 'MATERIAL' && !request.materialId) { ElMessage.warning('请选择历史题单'); return null }
   if (selectionMode.value === 'QUESTIONS' && (!questionCount.value || questionCount.value > 500)) { ElMessage.warning('请选择 1～500 个内容位置'); return null }
   return request
 }

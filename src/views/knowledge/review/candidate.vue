@@ -31,6 +31,7 @@
       <h4>题干与子项</h4><html-preview :html="candidateContent(candidate.record, 'stem')" :layout-mode="metadata.layoutMode || 'PLAIN'" />
       <h4>答案</h4><html-preview :html="candidateContent(candidate.record, 'answer')" answer />
       <h4>解析</h4><html-preview :html="candidateContent(candidate.record, 'analysis')" answer />
+      <pipeline-evidence :run-id="runId" :evidence="candidate.evidenceRefs || []" />
       <candidate-source-evidence :source-id="candidate.sourceId || ''" :locator="candidate.sourceLocator || {}" />
       <el-table v-if="candidate.evidenceRefs?.length" :data="candidate.evidenceRefs" size="small">
         <el-table-column label="证据引用" prop="artifactId" min-width="220" />
@@ -60,6 +61,7 @@ import { candidateContent, candidateReviewable } from '../components/candidateCo
 import { label } from '../components/labels'
 import HtmlPreview from '../components/HtmlPreview.vue'
 import CandidateSourceEvidence from '../components/CandidateSourceEvidence.vue'
+import PipelineEvidence from '../components/PipelineEvidence.vue'
 import RelationNames from '../components/RelationNames.vue'
 defineOptions({ name: 'KnowledgeCandidateReview' })
 

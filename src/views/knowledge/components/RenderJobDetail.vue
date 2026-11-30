@@ -44,6 +44,7 @@
 <script setup>
 import { ElMessage } from 'element-plus'
 import { saveAs } from 'file-saver'
+import { checkPermi } from '@/utils/permission'
 import { getRenderJob, retryRenderJob, getRenderOutputBlob } from '@/api/knowledge/experience'
 import { label } from './labels'
 import OutlineScopes from './OutlineScopes.vue'
@@ -53,16 +54,35 @@ const emit = defineEmits(['copy', 'changed'])
 const open = ref(false), loading = ref(false), retrying = ref(false), job = ref({}), previewOpen = ref(false), previewLoader = shallowRef(null)
 const loadError = ref('')
 const questionOpen = ref(false), frozenQuestion = ref({})
-let timer, generation = 0, jobId
+let timer, generation = 0, jobId, expectedVersionId
 function stopPolling() { clearTimeout(timer); timer = null; ++generation }
-async function show(id) { stopPolling(); jobId = id; job.value = {}; open.value = true; await load() }
+async function show(id, options = {}) {
+  stopPolling()
+  jobId = id
+  expectedVersionId = options.templateVersionId
+  job.value = {}
+  previewOpen.value = false
+  open.value = true
+  const result = await load()
+  if (!options.preview || !open.value || String(jobId) !== String(id) || result?.status !== 'SUCCEEDED'
+      || !checkPermi(['knowledge:render:download'])) return
+  const output = result.outputs?.find(item => item.outputKey === 'STUDENT' && item.assetId)
+    || result.outputs?.find(item => item.assetId)
+  if (output) preview(output)
+  else ElMessage.info('此任务暂无可预览的 PDF。')
+}
 async function load() {
   clearTimeout(timer); const ticket = ++generation; loading.value = true; loadError.value = ''
   try {
     const result = (await getRenderJob(jobId)).data
     if (ticket !== generation) return
+    if (expectedVersionId != null && (String(result.id) !== String(jobId)
+        || String(result.templateVersionId) !== String(expectedVersionId))) {
+      throw new Error('任务与所选模板版本不一致，无法打开成品。')
+    }
     job.value = result
     if (open.value && ['QUEUED', 'RUNNING'].includes(result.status)) timer = setTimeout(load, 3000)
+    return result
   } catch (error) { if (ticket === generation) loadError.value = error.message || '任务读取失败，请检查权限或刷新重试' }
   finally { if (ticket === generation) loading.value = false }
 }

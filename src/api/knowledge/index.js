@@ -4,8 +4,8 @@ import { businessError } from '@/utils/business-error'
 
 export const listRecords = (type, params) =>
   request({ url: `/knowledge/${type}/list`, method: 'get', params })
-export const getRecord = (type, id) =>
-  request({ url: `/knowledge/${type}/${id}`, method: 'get' })
+export const getRecord = (type, id, params) =>
+  request({ url: `/knowledge/${type}/${id}`, method: 'get', params })
 export const getKpNames = (ids) =>
   request({ url: '/knowledge/kp/names', method: 'get', params: { ids: ids.join(',') } })
 export const saveRecord = (type, data) =>
@@ -21,6 +21,8 @@ export const getAssetBlob = (id) =>
     responseType: 'blob',
     timeout: 120000
   })
+export const getImportByKey = (idempotencyKey) =>
+  knowledgeRequest('/import/by-key', 'get', undefined, { idempotencyKey })
 export const resumeImport = (batchId) =>
   request({
     url: `/knowledge/import/${batchId}/resume`,

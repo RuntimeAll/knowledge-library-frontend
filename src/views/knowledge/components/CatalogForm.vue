@@ -2,7 +2,9 @@
   <el-alert v-if="model.readinessReasons?.length" type="warning" :closable="false" show-icon class="mb8" :title="`待补信息：${model.readinessReasons.join('；')}`" />
   <el-row :gutter="20">
     <el-col :span="12"><el-form-item label="学科"><enum-select v-model="model.profile.subject" field="subject" clearable /></el-form-item></el-col>
-    <el-col :span="12"><el-form-item label="资料类型"><enum-select v-model="model.profile.resourceType" field="resourceType" /></el-form-item></el-col>
+    <slot name="resource-type">
+    <el-col :span="12"><el-form-item label="资料分类"><enum-select v-model="model.profile.resourceType" field="resourceType" /></el-form-item></el-col>
+    </slot>
     <el-col :span="12"><el-form-item label="资料状态"><enum-select v-model="model.profile.catalogStatus" field="catalogStatus" /></el-form-item></el-col>
     <el-col :span="12"><el-form-item label="取得方式"><enum-select v-model="model.profile.originKind" field="originKind" clearable /></el-form-item></el-col>
     <template v-if="kind === 'product'">

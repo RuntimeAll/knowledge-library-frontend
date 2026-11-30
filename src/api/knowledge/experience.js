@@ -7,9 +7,22 @@ export const saveExperience = data => api('/experiences', data.id ? 'put' : 'pos
 export const removeExperience = id => api(`/experiences/${id}`, 'delete')
 export const listExperienceVersions = (id, params) => api(`/experiences/${id}/versions`, 'get', undefined, params)
 export const getExperienceVersion = id => api(`/experience-versions/${id}`)
-export const getTemplateOptions = () => api('/experience-versions/options')
-export const saveExperienceVersion = (experienceId, data) => api(data.id ? `/experience-versions/${data.id}` : `/experiences/${experienceId}/versions`, data.id ? 'put' : 'post', data)
-export const publishExperienceVersion = (id, rowVersion) => api(`/experience-versions/${id}/publish`, 'post', { rowVersion })
+export const getTemplateArchivedSample = (id, templateVersionId) => api(
+  `/experiences/${id}/archived-sample`, 'get', undefined, { templateVersionId }
+)
+export const getTemplateOptions = params => api('/experience-versions/options', 'get', undefined, params)
+export const saveExperienceVersion = (experienceId, data) => {
+  if (data.id) return api(`/experience-versions/${data.id}`, 'put', data)
+  if (data.idempotencyKey) {
+    return request({ url: `/knowledge/experiences/${experienceId}/versions`, method: 'post', data, headers: { repeatSubmit: false } })
+  }
+  return api(`/experiences/${experienceId}/versions`, 'post', data)
+}
+export const removeExperienceVersion = id => api(`/experience-versions/${id}`, 'delete')
+export const publishExperienceVersion = (id, rowVersion, expectedDefinitionHash) => api(
+  `/experience-versions/${id}/publish`, 'post',
+  expectedDefinitionHash === undefined ? { rowVersion } : { rowVersion, expectedDefinitionHash }
+)
 export const validateRender = data => request({ url: '/knowledge/render/validate', method: 'post', data, headers: { repeatSubmit: false } })
 export const createRenderJob = data => request({ url: '/knowledge/render/jobs', method: 'post', data, timeout: 120000, headers: { repeatSubmit: false } })
 export const listRenderJobs = params => api('/render/jobs', 'get', undefined, params)

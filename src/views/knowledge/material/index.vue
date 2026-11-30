@@ -6,7 +6,7 @@
       :action-width="460"
       @add="edit()"
       @edit="edit"
-      @detail="edit"
+      @detail="detail"
     >
       <template #filters="{ query }">
         <el-form-item label="选题模式">
@@ -49,7 +49,7 @@
     </resource-list>
     <el-dialog
       v-model="open"
-      :title="form.id ? '编辑专项 / 组织选题' : '新增专项'"
+      :title="form.id ? '编辑历史题单 / 组织选题' : '新增历史题单'"
       width="min(1250px, 95vw)"
       append-to-body
       destroy-on-close
@@ -62,10 +62,10 @@
         label-width="110px"
         :disabled="saving || !canSave"
       >
-        <el-form-item label="专项名称" prop="title">
+        <el-form-item label="历史题单名称" prop="title">
           <el-input v-model="form.title" maxlength="200" show-word-limit />
         </el-form-item>
-        <el-form-item label="专项说明">
+        <el-form-item label="历史题单说明">
           <el-input v-model="form.description" type="textarea" :rows="2" />
         </el-form-item>
         <el-form-item label="主考点">
@@ -108,7 +108,7 @@
           <el-input v-model="form.remark" type="textarea" :rows="2" />
         </el-form-item>
       </el-form>
-      <el-divider content-position="left">专项题目与顺序</el-divider>
+      <el-divider content-position="left">历史题单内容与顺序</el-divider>
       <el-alert
         v-if="form.selectionMode === 'EXAM_ONLY'"
         title="仅限指定参考范围内、来源及出处均核实且题干仍一致的真题。变式不继承母题真题身份；不合格选择会被后端拒绝。"
@@ -124,7 +124,7 @@
           :loading="saving"
           @click="chooseQuestions"
         >
-          {{ form.id ? '保存并打开候选题' : '保存专项并开始选题' }}
+          {{ form.id ? '保存并打开候选题' : '保存历史题单并开始选题' }}
         </el-button>
         <el-button :disabled="!form.id" @click="validateSelection">
           保存并校验选题
@@ -197,7 +197,7 @@
           :loading="saving"
           @click="save(true)"
         >
-          保存专项
+          保存历史题单
         </el-button>
         <el-button
           v-if="canSave"
@@ -304,10 +304,19 @@
       </div>
     </el-drawer>
     <question-detail ref="questionDetailRef" @changed="refreshSelected" />
+    <composition-detail ref="compositionRef" show-file-preview />
+    <el-drawer v-model="legacyPreviewOpen" :title="legacyPreview?.title || '题单预览'"
+      size="min(1050px, 100vw)" append-to-body destroy-on-close>
+      <material-preview v-if="legacyPreviewOpen && legacyPreview" :material-id="String(legacyPreview.id)"
+        :row-version="legacyPreview.rowVersion == null ? undefined : String(legacyPreview.rowVersion)"
+        :title="legacyPreview.title" :slots="legacyPreview.questionIds.map((questionId, index) => ({
+          slotId: index, questionId, seq: index + 1
+        }))" />
+    </el-drawer>
     <generate-dialog ref="generateRef" />
   </div>
 </template>
-<script setup name="KnowledgeMaterial">
+<script setup>
 import ResourceList from '../components/ResourceList.vue'
 import RecordPicker from '../components/RecordPicker.vue'
 import RelationNames from '../components/RelationNames.vue'
@@ -315,6 +324,8 @@ import EnumSelect from '../components/EnumSelect.vue'
 import QuestionDetail from '../components/QuestionDetail.vue'
 import GenerateDialog from '../components/GenerateDialog.vue'
 import MaterialQuestionPicker from '../components/MaterialQuestionPicker.vue'
+import CompositionDetail from './CompositionDetail.vue'
+import MaterialPreview from './MaterialPreview.vue'
 import { getMaterialComparison, validateMaterial } from '@/api/knowledge/material'
 import { createRequestGeneration } from '@/utils/request-generation'
 import { materialQuestions } from '../components/materialSelection'
@@ -326,11 +337,14 @@ import {
 import { label } from '../components/labels'
 import { ElMessage } from 'element-plus'
 import { checkPermi } from '@/utils/permission'
+
+defineOptions({ name: 'KnowledgeMaterial' })
 const listRef = ref(),
   generateRef = ref(),
   candidateRef = ref(),
   formRef = ref(),
   questionDetailRef = ref(),
+  compositionRef = ref(),
   form = ref({}),
   open = ref(false),
   saving = ref(false),
@@ -357,12 +371,28 @@ const comparisonOpen = ref(false),
   comparisonScope = ref('REFERENCE'),
   expandKp = ref(true)
 const detailRequests = createRequestGeneration()
+const legacyPreview = shallowRef(null), legacyPreviewOpen = ref(false)
+watch(legacyPreviewOpen, visible => { if (!visible) detailRequests.invalidate() })
 const comparisonRequests = createRequestGeneration()
 watch(open, visible => { if (!visible) detailRequests.invalidate() })
 watch(comparisonOpen, visible => { if (!visible) comparisonRequests.invalidate() })
 onBeforeUnmount(() => { detailRequests.invalidate(); comparisonRequests.invalidate() })
 const rules = {
-  title: [{ required: true, message: '请填写专项名称', trigger: 'blur' }]
+  title: [{ required: true, message: '请填写历史题单名称', trigger: 'blur' }]
+}
+async function detail(row) {
+  const ticket = detailRequests.start()
+  try {
+    const { data: record } = await getRecord('material', row.id)
+    if (!detailRequests.current(ticket)) return
+    if (record.v2Structure) compositionRef.value.show(record.v2Structure)
+    else {
+      legacyPreview.value = { ...record, questionIds: record.questionIds || [] }
+      legacyPreviewOpen.value = true
+    }
+  } catch {
+    // The shared request interceptor reports the failure.
+  }
 }
 async function edit(row) {
   const ticket = detailRequests.start()
@@ -376,6 +406,10 @@ async function edit(row) {
         referenceSources: []
       }
   if (!detailRequests.current(ticket)) return
+  if (record.v2Structure) {
+    compositionRef.value.show(record.v2Structure)
+    return
+  }
   form.value = record
   form.value.questionIds ||= []
   form.value.referenceSources ||= []
@@ -419,7 +453,7 @@ async function save(close = false) {
     form.value.questionIds ||= selectedQuestions.value.map((item) => item.id)
     form.value.referenceSources ||= []
     selectedQuestions.value = materialQuestions(form.value, selectedQuestions.value)
-    ElMessage.success('专项保存成功')
+    ElMessage.success('历史题单保存成功')
     listRef.value.reload()
     if (close) open.value = false
     return true
@@ -461,7 +495,7 @@ async function validateSelection() {
   form.value.selectionValid = response.data.selectionValid
   form.value.unavailableQuestionIds = response.data.unavailableQuestionIds || []
   validationMessage.value = response.data.selectionValid
-    ? '服务端校验通过：当前选题符合专项规则'
+    ? '服务端校验通过：当前选题符合历史题单规则'
     : `当前题单尚不可正式使用，请检查参考范围、核实与批准依据${form.value.unavailableQuestionIds.length ? `；不可用题目：${form.value.unavailableQuestionIds.join('、')}` : ''}`
 }
 function unavailable(row) {
@@ -505,7 +539,7 @@ async function download(row) {
       { materialId: row.id, includeAnswers: true, purpose: 'NORMAL' },
       `${row.title}-资源包.zip`
     )
-    ElMessage.success('专项资源包已下载；重新排版后可在成品页面另存版本')
+    ElMessage.success('历史题单资源包已下载；重新排版后可在成品页面另存版本')
   } catch (e) {
     ElMessage.error(e.message || '导出失败')
   } finally {

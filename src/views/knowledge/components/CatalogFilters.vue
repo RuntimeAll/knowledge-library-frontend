@@ -19,7 +19,7 @@ import RegionPicker from './RegionPicker.vue'
 const props = defineProps({ query: Object, kind: String })
 function regionChanged(region) { if (region && !props.query.regionRole) props.query.regionRole = 'APPLICABLE' }
 const fields = computed(() => [
-  { key:'subject',title:'学科' }, {key:'resourceType',title:'资料类型'}, {key:'catalogStatus',title:'资料状态'},
+  { key:'subject',title:'学科' }, {key:'resourceType',title:'资料分类'}, {key:'catalogStatus',title:'资料状态'},
   {key:'textbookVersion',title:'教材版本'}, {key:'grade',title:'教材年级'}, {key:'term',title:'教材学期'},
   ...(props.kind === 'product' ? [{key:'audienceRole',title:'使用角色'}, {key:'provenanceStatus',title:'溯源状态'}] : [])
 ])

@@ -1,5 +1,5 @@
 <template>
-  <div class="pdf-preview">
+  <div class="pdf-preview" :class="{ 'pdf-preview-inline': inline }">
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <template v-else>
       <div class="pdf-toolbar">
@@ -7,6 +7,7 @@
         <span>第 {{ pageNumber }} / {{ pageCount || '—' }} 页</span>
         <el-button :disabled="busy || pageNumber >= pageCount" @click="pageNumber++">下一页</el-button>
         <el-select v-model="zoom" aria-label="预览缩放" :disabled="busy || !pageCount" class="pdf-zoom">
+          <el-option v-if="inline" label="适合页面" :value="-1" />
           <el-option label="适合宽度" :value="0" />
           <el-option label="75%" :value="0.75" />
           <el-option label="100%" :value="1" />
@@ -27,7 +28,7 @@ import { getDocument, GlobalWorkerOptions, AnnotationMode, version } from 'pdfjs
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { getAssetBlob } from '@/api/knowledge'
 
-const props = defineProps({ assetId: [String, Number], loadBlob: Function })
+const props = defineProps({ assetId: [String, Number], loadBlob: Function, inline: Boolean })
 GlobalWorkerOptions.workerSrc = workerUrl
 const canvas = ref(), viewport = ref(), error = ref(''), busy = ref(false)
 const pageNumber = ref(1), pageCount = ref(0), zoom = ref(0)
@@ -55,8 +56,10 @@ async function renderPage() {
     await nextTick()
     if (ticket !== renderGeneration || !canvas.value) return
     const unscaled = page.getViewport({ scale: 1 })
-    const width = Math.max(240, (viewport.value?.clientWidth || 800) - 32)
-    const scale = zoom.value || Math.min(2, width / unscaled.width)
+    const width = Math.max(props.inline ? 1 : 240, (viewport.value?.clientWidth || 800) - 32)
+    const height = Math.max(1, (viewport.value?.clientHeight || 520) - 32)
+    const widthScale = Math.min(2, width / unscaled.width)
+    const scale = zoom.value < 0 ? Math.min(widthScale, height / unscaled.height) : zoom.value || widthScale
     const view = page.getViewport({ scale })
     // Bound the canvas allocation for unusually large PDF page dimensions.
     const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(16000000 / (view.width * view.height)))
@@ -83,7 +86,7 @@ watch(() => [props.assetId, props.loadBlob], async ([id]) => {
   busy.value = true
   pageNumber.value = 1
   pageCount.value = 0
-  zoom.value = 0
+  zoom.value = props.inline ? -1 : 0
   try {
     const blob = await (props.loadBlob ? props.loadBlob() : getAssetBlob(id))
     if (ticket !== generation) return
@@ -113,6 +116,18 @@ watch(() => [props.assetId, props.loadBlob], async ([id]) => {
   }
 }, { immediate: true })
 watch([pageNumber, zoom], renderPage)
+watch(viewport, (node, _previous, onCleanup) => {
+  if (!props.inline || !node) return
+  let dimensions = [node.clientWidth, node.clientHeight].join('x')
+  const observer = new ResizeObserver(() => {
+    const current = [node.clientWidth, node.clientHeight].join('x')
+    if (current === dimensions) return
+    dimensions = current
+    if (zoom.value <= 0) renderPage()
+  })
+  observer.observe(node)
+  onCleanup(() => observer.disconnect())
+})
 onBeforeUnmount(dispose)
 </script>
 
@@ -120,5 +135,7 @@ onBeforeUnmount(dispose)
 .pdf-toolbar { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .pdf-zoom { width: 130px; }
 .pdf-viewport { height: 65vh; overflow: auto; padding: 16px; background: var(--el-fill-color-light); text-align: center; }
+.pdf-preview-inline .pdf-viewport { height: clamp(250px, 43vh, 520px); border-radius: 8px; }
+.pdf-preview-inline .pdf-toolbar { gap: 8px; margin-bottom: 8px; }
 .pdf-viewport canvas { display: inline-block; background: #fff; box-shadow: var(--el-box-shadow-light); max-width: none; }
 </style>

@@ -1,11 +1,11 @@
 <template>
   <div class="knowledge-page">
     <el-radio-group v-model="view" class="question-views" @change="syncScope">
-      <el-radio-button value="NORMAL">正常</el-radio-button>
+      <el-radio-button v-if="canMaintain" value="MAINTENANCE">全部记录</el-radio-button>
+      <el-radio-button value="NORMAL">已批准</el-radio-button>
       <el-radio-button v-if="canMaintain" value="DRAFT">草稿</el-radio-button>
       <el-radio-button v-if="canMaintain" value="DELETED">已删除 / 回收站</el-radio-button>
       <el-radio-button v-if="canMaintain" value="RETIRED">历史停用</el-radio-button>
-      <el-radio-button v-if="canMaintain" value="MAINTENANCE">全部维护记录</el-radio-button>
     </el-radio-group>
     <resource-list
       ref="listRef"
@@ -19,6 +19,9 @@
       @edit="(row) => editorRef.show(row)"
       @detail="(row) => detailRef.show(row)"
     >
+      <template #title="{ row }">
+        <question-list-title :text="row.title || row.name || ''" />
+      </template>
       <template #filters="{ query }">
         <el-form-item label="内容类型">
           <enum-select v-model="query.contentKind" field="contentKind" clearable style="width: 140px" />
@@ -177,7 +180,7 @@
         </el-table-column>
       </template>
       <template #actions="{ row }">
-        <el-button v-hasPermi="['knowledge:question:query']" link type="primary" @click="detailRef.show(row)">检查 / 审核</el-button>
+        <el-button v-hasPermi="['knowledge:question:query']" link type="primary" @click="detailRef.show(row, { review: true })">检查 / 审核</el-button>
         <el-button
           v-if="!['DELETED', 'RETIRED'].includes(row.status)"
           v-hasPermi="['knowledge:import:execute']"
@@ -201,11 +204,12 @@
     <question-detail ref="detailRef" @changed="listRef.reload()" @loaded="row => batchRef?.recordViewed(row)" />
     <question-editor ref="editorRef" @saved="listRef.reload()" />
     <html-import-dialog ref="importRef" @completed="listRef.reload()" />
-    <question-approval-batch ref="batchRef" @changed="listRef.reload()" @detail="row => detailRef.show(row)" />
+    <question-approval-batch ref="batchRef" @changed="listRef.reload()" @detail="row => detailRef.show(row, { review: true })" />
   </div>
 </template>
 <script setup name="KnowledgeQuestion">
 import ResourceList from '../components/ResourceList.vue'
+import QuestionListTitle from './QuestionListTitle.vue'
 import RecordPicker from '../components/RecordPicker.vue'
 import ClassificationTag from '../components/ClassificationTag.vue'
 import EnumSelect from '../components/EnumSelect.vue'
@@ -232,14 +236,26 @@ const importRequests = createRequestGeneration()
 watch(() => route.path, importRequests.invalidate)
 onBeforeUnmount(importRequests.invalidate)
 const canMaintain = computed(() => checkPermi(['knowledge:question:query']))
-const view = ref('NORMAL')
-const viewQuery = computed(() => ({ purpose: view.value === 'NORMAL' ? 'NORMAL' : 'MAINTENANCE', status: ['NORMAL', 'MAINTENANCE'].includes(view.value) ? undefined : view.value }))
-const routeScope = computed(() => ({ ...viewQuery.value, outlineId: route.query.outlineId || undefined, outlineNodeId: route.query.outlineNodeId || undefined }))
+const view = ref(canMaintain.value ? 'MAINTENANCE' : 'NORMAL')
+const viewQuery = computed(() => ({
+  purpose: view.value === 'NORMAL' ? 'NORMAL' : 'MAINTENANCE',
+  excludeDeleted: view.value === 'MAINTENANCE' ? true : undefined,
+  status: ['NORMAL', 'MAINTENANCE'].includes(view.value) ? undefined : view.value
+}))
+const routeScope = computed(() => ({
+  ...viewQuery.value,
+  kpId: route.query.kpId || undefined,
+  outlineId: route.query.outlineId || undefined,
+  outlineNodeId: route.query.outlineNodeId || undefined
+}))
 function syncScope() {
   if (route.path !== '/knowledge/question') return
   listRef.value?.setFilters(routeScope.value)
 }
-watch(() => [route.path, route.query.outlineId, route.query.outlineNodeId], syncScope)
+watch(() => [route.path, route.query.kpId, route.query.outlineId, route.query.outlineNodeId, route.query.view], () => {
+  if (route.path === '/knowledge/question' && route.query.view === 'maintenance' && canMaintain.value) view.value = 'MAINTENANCE'
+  syncScope()
+})
 function openRouteQuestion() {
   if (route.path === '/knowledge/question' && typeof route.query.questionId === 'string' && /^[1-9]\d*$/.test(route.query.questionId)) detailRef.value?.show({ id: route.query.questionId })
 }
@@ -268,4 +284,10 @@ async function download(rows) {
 </script>
 <style scoped>
 .question-views { margin: 16px 20px 0; }
+:deep(.el-button:has(.question-list-title)),
+:deep(.el-button:has(.question-list-title) > span) {
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+}
 </style>

@@ -44,6 +44,12 @@ const usePermissionStore = defineStore(
             const defaultRoutes = filterAsyncRouter(defaultData)
             const asyncRoutes = filterDynamicRoutes(dynamicRoutes)
             asyncRoutes.forEach(route => { router.addRoute(route) })
+            const knowledge = sidebarRoutes.find(route => route.path === '/knowledge')
+            const compositions = asyncRoutes.find(route => route.path === '/knowledge/composition-library')?.children[0]
+            if (knowledge?.children && compositions && !knowledge.children.some(route =>
+              ['compositions', '/knowledge/compositions'].includes(route.path))) {
+              knowledge.children.push({ ...compositions, path: 'compositions' })
+            }
             this.setRoutes(rewriteRoutes)
             this.setSidebarRouters(constantRoutes.concat(sidebarRoutes))
             this.setDefaultRoutes(sidebarRoutes)

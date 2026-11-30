@@ -94,3 +94,8 @@
 .el-dropdown .el-dropdown-link{
   color: var(--el-color-primary) !important;
 }
+.knowledge-dev-admin .el-drawer.rtl,
+.knowledge-dev-admin .el-drawer.ltr {
+  top: 34px;
+  height: calc(100% - 34px);
+}

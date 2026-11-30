@@ -7,3 +7,25 @@ export const validateMaterial = id => request({ url: `/knowledge/material/${enco
 export const getMaterialComparison = (id, params) => request({
   url: `/knowledge/material/${encodeURIComponent(id)}/comparison`, method: 'get', params
 })
+
+export const getCompositionVersion = (id, structureVersion) => request({
+  url: `/knowledge/material/${encodeURIComponent(id)}/versions/${encodeURIComponent(structureVersion)}`,
+  method: 'get'
+})
+
+export const listCompositions = params => request({ url: '/knowledge/material/compositions', method: 'get', params })
+export const listCompositionVersions = (id, params) => request({
+  url: `/knowledge/material/${encodeURIComponent(id)}/versions`, method: 'get', params
+})
+
+export const getMaterialPreviewFile = (id, params) => request({
+  url: `/knowledge/material/${encodeURIComponent(id)}/preview`, method: 'get', params
+})
+
+export const submitComposition = data => request({
+  url: '/knowledge/material/composition-operations', method: 'post', data
+})
+
+export const deleteCompositionDraft = (id, expectedStructureVersion) => request({
+  url: `/knowledge/material/compositions/${encodeURIComponent(id)}`, method: 'delete', params: { expectedStructureVersion }
+})

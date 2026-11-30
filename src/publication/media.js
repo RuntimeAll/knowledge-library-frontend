@@ -25,7 +25,10 @@ export async function shareImages(navigator, files) {
 // Invoke write during the click gesture; WebKit can resolve ClipboardItem data later.
 export function writeClipboardText(clipboard, text, ClipboardItemType = globalThis.ClipboardItem) {
   if (clipboard?.write && ClipboardItemType) {
-    return clipboard.write([new ClipboardItemType({ 'text/plain': Promise.resolve(text).then(value => new Blob([value], { type: 'text/plain' })) })])
+    const payload = Promise.resolve(text).then(value => new Blob([value], { type: 'text/plain' }))
+    // A browser can reject the gesture before consuming the promised clipboard data.
+    payload.catch(() => {})
+    return clipboard.write([new ClipboardItemType({ 'text/plain': payload })])
   }
   return Promise.resolve(text).then(value => {
     if (!clipboard?.writeText) throw new Error('当前环境不支持直接复制')
@@ -44,6 +47,10 @@ export function withoutLegacyTopics(value) {
   const trimmed = value.trimEnd()
   if (trimmed === footer) return ''
   return trimmed.endsWith(`\n${footer}`) ? trimmed.slice(0, -footer.length).trimEnd() : value
+}
+export function currentMaterialText(material, contentVersion, kind) {
+  if (!material || String(material.contentVersion) !== String(contentVersion)) throw new Error('资料已更新，请重新读取后复制')
+  return kind === 'BODY' ? withoutLegacyTopics(material.text) : material.text
 }
 export function formatBaidu(shares) {
   return shares.map(share => {

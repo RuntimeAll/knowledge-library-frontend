@@ -17,3 +17,6 @@ export const retryPublicationShare = (id, command) => write(`${base}/${part(id)}
 export const retractPublication = (id, command) => write(`${base}/${part(id)}/retract`, command)
 export const deletePublication = (id, command) => write(`${base}/${part(id)}/delete`, command)
 export const restorePublication = (id, command) => write(`${base}/${part(id)}/restore`, command)
+export const getPublicationMaterialLink = id => read(`${base}/${part(id)}/material-link`)
+export const createPublicationMaterialLink = (id, command) => write(`${base}/${part(id)}/material-link`, command)
+export const revokePublicationMaterialLink = (id, command) => write(`${base}/${part(id)}/material-link/revoke`, command)

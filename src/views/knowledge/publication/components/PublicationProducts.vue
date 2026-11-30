@@ -1,11 +1,12 @@
 <template>
-  <section>
+  <section ref="panel">
     <el-alert title="题单须与成品一致。无冻结题单的课件可明确选择无需题单；已关联题目仍须核实审核。这里维护发布关联，不改成品冻结历史。" type="info" :closable="false" class="mb8" />
     <record-picker :model-value="modelValue.map(item => item.productId)" type="product" :disabled="disabled || loading" @change="selectProducts" />
     <el-alert v-if="error" :title="error" type="error" :closable="false" class="mt10" />
-    <el-collapse v-loading="loading" class="mt10">
-      <el-collapse-item v-for="(product, index) in modelValue" :key="product.productId" :name="product.productId" :title="`${product.sortOrder}. ${product.title || `成品 ${product.productId}`} · ${product.questions.length} 个题位`">
+    <el-collapse v-model="expanded" v-loading="loading" class="mt10">
+      <el-collapse-item v-for="(product, index) in modelValue" :key="product.productId" :name="String(product.productId)" :data-product-id="String(product.productId)" :title="`${product.sortOrder}. ${product.title || `成品 ${product.productId}`} · ${product.questions.length} 个题位`">
         <div class="product-toolbar"><el-button :disabled="disabled || index === 0" @click="moveProduct(index, -1)">上移</el-button><el-button :disabled="disabled || index === modelValue.length - 1" @click="moveProduct(index, 1)">下移</el-button><el-button :disabled="disabled || loading" @click="refreshQuestions(index)">读取当前题目版本</el-button><el-checkbox :model-value="product.questionListStatus === 'VERIFIED'" :disabled="disabled || !product.questions.length" @change="value => patch(index, { questionListStatus: value ? 'VERIFIED' : 'UNKNOWN', expectedQuestionCount: value ? product.questions.length : null })">已对照原文件核实完整题单</el-checkbox></div>
+        <publication-question-order-reuse :products="modelValue" :target="product" :disabled="disabled || loading" @copy="values => patch(index, values)" />
         <el-checkbox v-if="canDeclareCourseware(product) || product.questionListStatus === 'NOT_APPLICABLE'" :model-value="product.questionListStatus === 'NOT_APPLICABLE'" :disabled="disabled || loading" @change="value => patch(index, { questionListStatus: value ? 'NOT_APPLICABLE' : 'UNKNOWN', expectedQuestionCount: value ? 0 : null })">本成品为互动课件，无需题单（须填写核实依据）</el-checkbox>
         <el-input :model-value="product.note" :disabled="disabled" placeholder="题单核实依据、与文件对应关系" maxlength="1000" @update:model-value="value => patch(index, { note: value })" />
         <record-picker class="mt10" :model-value="product.questions.map(item => item.questionId)" type="question" :filters="{ purpose: 'MAINTENANCE' }" :disabled="disabled || loading || product.questionListStatus === 'NOT_APPLICABLE'" @change="rows => selectQuestions(index, rows)" />
@@ -23,7 +24,8 @@
   </section>
 </template>
 <script setup>
-import { ref, onBeforeUnmount } from 'vue'
+import { ref, onBeforeUnmount, watch, nextTick } from 'vue'
+import PublicationQuestionOrderReuse from './PublicationQuestionOrderReuse.vue'
 import RecordPicker from '@/views/knowledge/components/RecordPicker.vue'
 import QuestionDetail from '@/views/knowledge/components/QuestionDetail.vue'
 import { getRecord } from '@/api/knowledge'
@@ -31,9 +33,18 @@ import { getQuestionReadiness } from '@/api/knowledge/review'
 import { getQuestionsByIds } from '@/api/knowledge/question'
 import { mapLimited } from '@/publication/media'
 import { answerStates, moveItem, ordered } from '../publicationState'
-const props = defineProps({ modelValue: { type: Array, required: true }, disabled: Boolean })
+const props = defineProps({ modelValue: { type: Array, required: true }, disabled: Boolean, focusRequest: Object })
 const emit = defineEmits(['update:modelValue', 'busy'])
 const loading = ref(false), error = ref(''), questionRef = ref(null)
+const panel = ref(null), expanded = ref([])
+watch(() => props.focusRequest, async focus => {
+  const id = focus?.productId
+  if (!id || !props.modelValue.some(product => String(product.productId) === id)) return
+  if (!expanded.value.includes(id)) expanded.value = [...expanded.value, id]
+  await nextTick()
+  const row = [...(panel.value?.querySelectorAll('[data-product-id]') || [])].find(item => item.dataset.productId === id)
+  row?.scrollIntoView({ block: 'nearest' })
+}, { flush: 'post' })
 let generation = 0
 onBeforeUnmount(() => { generation++ })
 function patch(index, values) { emit('update:modelValue', props.modelValue.map((item, position) => position === index ? { ...item, ...values } : item)) }

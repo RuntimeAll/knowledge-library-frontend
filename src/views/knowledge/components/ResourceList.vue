@@ -1,7 +1,7 @@
 <template>
   <div class="app-container">
     <el-form v-show="showSearch" :inline="true" @submit.prevent="search">
-      <el-form-item :label="`${resourceNames[type]}名称`">
+      <el-form-item :label="`${displayName}名称`">
         <el-input
           v-model="query.keyword"
           clearable
@@ -16,7 +16,7 @@
       </el-form-item>
     </el-form>
     <el-row :gutter="10" class="mb8 resource-toolbar">
-      <el-col :span="1.5">
+      <el-col v-if="showAdd" :span="1.5">
         <el-button
           v-hasPermi="[
             type === 'question'
@@ -28,7 +28,7 @@
           icon="Plus"
           @click="$emit('add')"
         >
-          新增{{ resourceNames[type] }}
+          新增{{ displayName }}
         </el-button>
       </el-col>
       <slot name="toolbar" :selection="selection" :reload="load" />
@@ -48,18 +48,21 @@
       :data="rows"
       row-key="id"
       @selection-change="selection = $event"
-      empty-text="暂无记录，请新增或调整搜索条件"
+      :empty-text="showAdd ? '暂无记录，请新增或调整搜索条件' : '没有符合条件的记录'"
     >
-      <el-table-column type="selection" width="45" />
+      <el-table-column v-if="$slots.expand" type="expand" width="48">
+        <template #default="{ row }"><slot v-if="row?.id != null" name="expand" :row="row" /></template>
+      </el-table-column>
+      <el-table-column v-if="showSelection" type="selection" width="45" />
       <el-table-column label="编号" prop="id" width="95" />
       <el-table-column
-        :label="`${resourceNames[type]}名称`"
+        :label="`${displayName}名称`"
         min-width="200"
         show-overflow-tooltip
       >
         <template #default="{ row }">
           <el-button link type="primary" @click="$emit('detail', row)">
-            {{ row.title || row.name }}
+            <slot name="title" :row="row">{{ row.title || row.name }}</slot>
           </el-button>
         </template>
       </el-table-column>
@@ -117,13 +120,18 @@ import { resourceNames } from './labels'
 import { ElMessage, ElMessageBox } from 'element-plus'
 const props = defineProps({
   type: { type: String, required: true },
+  resourceLabel: { type: String, default: '' },
+  resolveKeyword: Function,
   defaultQuery: { type: Object, default: () => ({}) },
   initialQuery: { type: Object, default: () => ({}) },
   actionWidth: { type: Number, default: 260 },
+  showAdd: { type: Boolean, default: true },
+  showSelection: { type: Boolean, default: true },
   showEdit: { type: Boolean, default: true },
   showDelete: { type: Boolean, default: true }
 })
 defineEmits(['add', 'detail', 'edit'])
+const displayName = computed(() => props.resourceLabel || resourceNames[props.type])
 const rows = ref([]),
   total = ref(0),
   loading = ref(false),
@@ -144,11 +152,12 @@ async function load() {
     // same render cycle. Only the latest query should reach the backend.
     await nextTick()
     if (ticket !== generation) return
+    const { keyword, ...filters } = query
+    const nameField = props.type === 'kp' ? 'name' : 'title'
+    const searchFields = props.resolveKeyword?.(keyword) || { [nameField]: keyword }
     const result = await listRecords(props.type, {
-      ...Object.fromEntries(Object.entries(query).filter(([, value]) => value !== '')),
-      keyword: undefined,
-      title: props.type !== 'kp' ? query.keyword : undefined,
-      name: props.type === 'kp' ? query.keyword : undefined
+      ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== '')),
+      ...searchFields
     })
     if (ticket !== generation) return
     rows.value = result.rows || []
@@ -180,7 +189,7 @@ function reset() {
 async function remove(row) {
   try {
     await ElMessageBox.confirm(
-      `确认删除${resourceNames[props.type]}“${row.title || row.name}”？有关联记录时系统将拒绝删除。`,
+      `确认删除${displayName.value}“${row.title || row.name}”？有关联记录时系统将拒绝删除。`,
       '删除确认',
       { type: 'warning' }
     )

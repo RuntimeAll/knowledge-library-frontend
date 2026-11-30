@@ -87,5 +87,5 @@ export const label = (field, value) => {
   return field === 'textbookVersion' ? String(value) : '历史值（当前未启用）'
 }
 export const resourceNames = {
-  question: '题目', source: '来源', product: '成品', kp: '考点', outline: '大纲', material: '专项'
+  question: '题目', source: '来源', product: '成品', kp: '考点', outline: '大纲', material: '历史题单'
 }

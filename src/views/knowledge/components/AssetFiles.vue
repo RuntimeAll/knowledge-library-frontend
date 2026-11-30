@@ -96,23 +96,33 @@
       title="原件预览"
       width="80%"
       append-to-body
-      @closed="releasePreview"
     >
-      <el-alert
-        v-if="previewHtml"
-        title="HTML 原件以隔离模式只读预览；脚本、表单和应用会话不可访问。完整原件可下载查看。"
-        type="info"
-        :closable="false"
-      />
-      <pdf-preview v-if="previewPdf && previewOpen" :asset-id="previewAsset.assetId" />
-      <iframe
-        v-else
-        :src="previewUrl"
-        class="asset-preview"
-        :sandbox="previewHtml ? '' : 'allow-same-origin'"
-        referrerpolicy="no-referrer"
-        title="原件预览"
-      />
+      <template v-if="previewOpen && previewAsset">
+        <pdf-preview v-if="previewKind === 'pdf'" :asset-id="previewAsset.assetId" />
+        <div v-else v-loading="previewLoading" element-loading-text="正在加载预览…" class="asset-preview-stage">
+          <template v-if="previewError">
+            <el-alert :title="previewError" type="error" :closable="false" />
+            <el-button class="mt8" @click="preview(previewAsset)">重试预览</el-button>
+          </template>
+          <template v-else-if="previewKind === 'html'">
+            <el-alert
+              title="HTML 原件以隔离模式只读预览；脚本、表单和应用会话不可访问。完整原件可下载查看。"
+              type="info"
+              :closable="false"
+            />
+            <iframe v-if="previewUrl" :src="previewUrl" class="asset-preview" sandbox="" referrerpolicy="no-referrer" title="原件预览" />
+          </template>
+          <img
+            v-else-if="previewUrl"
+            :src="previewUrl"
+            :alt="previewAsset.originalName"
+            class="asset-preview-image"
+            referrerpolicy="no-referrer"
+            @load="previewLoading = false"
+            @error="showPreviewError"
+          >
+        </div>
+      </template>
       <template #footer>
         <el-button v-if="previewAsset" v-hasPermi="['knowledge:asset:download']" type="primary" plain @click="download(previewAsset)">下载原件</el-button>
         <el-button @click="previewOpen = false">关闭</el-button>
@@ -130,6 +140,7 @@ import {
 import { ElMessage } from 'element-plus'
 import { defineAsyncComponent } from 'vue'
 import { checkPermi } from '@/utils/permission'
+import { createRequestGeneration } from '@/utils/request-generation'
 const PdfPreview = defineAsyncComponent(() => import('./PdfPreview.vue'))
 const props = defineProps({
   modelValue: { type: Array, default: () => [] },
@@ -153,9 +164,18 @@ const assets = ref([]),
   uploading = ref(false),
   previewOpen = ref(false),
   previewUrl = ref(''),
-  previewHtml = ref(false),
-  previewPdf = ref(false),
+  previewLoading = ref(false),
+  previewError = ref(''),
   previewAsset = ref(null)
+const previewKind = computed(() => {
+  const row = previewAsset.value
+  if (!row) return null
+  if (isPdf(row)) return 'pdf'
+  return /html/i.test(row.contentType || '') || /\.html?$/i.test(row.originalName || '')
+    ? 'html'
+    : 'image'
+})
+const previewRequests = createRequestGeneration()
 let generation = 0
 watch(uploading, (value) => emit('busy', value))
 watch(
@@ -224,49 +244,67 @@ async function download(row) {
   }
 }
 function releasePreview() {
+  previewRequests.invalidate()
   if (previewUrl.value.startsWith('blob:'))
     URL.revokeObjectURL(previewUrl.value)
   previewUrl.value = ''
   previewAsset.value = null
-  previewPdf.value = false
+  previewLoading.value = false
+  previewError.value = ''
 }
+watch(previewOpen, (open) => { if (!open) releasePreview() }, { flush: 'sync' })
 onBeforeUnmount(releasePreview)
 function isPdf(row) {
   return /pdf/i.test(row.contentType || '') || /\.pdf$/i.test(row.originalName || '')
 }
+function showPreviewError() {
+  previewLoading.value = false
+  previewError.value = previewKind.value === 'image'
+    ? '图片预览加载失败，请重试'
+    : '原件预览加载失败，请重试'
+}
 async function preview(row) {
+  releasePreview()
+  previewAsset.value = row
+  previewOpen.value = true
+  const kind = previewKind.value
+  if (kind === 'pdf') return
+
+  const ticket = previewRequests.start()
+  previewLoading.value = true
   try {
-    releasePreview()
-    previewAsset.value = row
-    previewPdf.value = isPdf(row)
-    previewHtml.value =
-      /html/.test(row.contentType || '') ||
-      /\.html?$/i.test(row.originalName || '')
-    if (previewPdf.value) {
-      previewOpen.value = true
-      return
-    } else if (previewHtml.value) {
+    if (kind === 'html') {
       const blob = await getAssetBlob(row.assetId)
-      if (blob.type?.includes('json')) {
-        const error = JSON.parse(await blob.text())
-        throw new Error(error.msg || '读取原件失败')
-      }
+      if (!previewRequests.current(ticket)) return
+      if (blob.type?.includes('json')) throw new Error('读取原件失败')
       previewUrl.value = URL.createObjectURL(
         new Blob([blob], { type: 'text/html;charset=utf-8' })
       )
+      previewLoading.value = false
     } else {
       const response = await knowledgeRequest(`/asset/${row.assetId}/preview`)
+      if (!previewRequests.current(ticket)) return
+      if (!response.data?.url) throw new Error('缺少预览链接')
       previewUrl.value = response.data.url
     }
-    previewOpen.value = true
-  } catch (error) {
-    ElMessage.error(error.message || '预览失败')
+  } catch {
+    if (previewRequests.current(ticket)) showPreviewError()
   }
 }
 </script>
 <style scoped>
 .asset-table {
   margin-top: 12px;
+}
+.asset-preview-stage {
+  min-height: 160px;
+}
+.asset-preview-image {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 0 auto;
+  object-fit: contain;
 }
 .asset-preview {
   border: 0;

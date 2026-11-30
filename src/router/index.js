@@ -102,6 +102,11 @@ export const constantRoutes = [
 
 // 动态路由，基于用户权限动态去加载
 export const dynamicRoutes = [
+  {
+    path: '/knowledge/composition-library', component: Layout, hidden: true, permissions: ['knowledge:material:list'], children: [
+      { path: '/knowledge/compositions', component: () => import('@/views/knowledge/compositions/CompositionLibrary.vue'), name: 'KnowledgeCompositions', meta: { title: '卷库', noCache: true } }
+    ]
+  },
   { path: '/knowledge/publication-workspace', component: Layout, hidden: true, permissions: ['knowledge:publication:query', 'knowledge:publication:add'], children: [
     { path: '/knowledge/publication/detail/:id', component: () => import('@/views/knowledge/publication/detail.vue'), name: 'PublicationDetail', meta: { title: '发布资料管理', activeMenu: '/knowledge/publication', noCache: true } },
     { path: '/knowledge/publication/create', component: () => import('@/views/knowledge/publication/detail.vue'), name: 'PublicationCreate', meta: { title: '新增发布资料', activeMenu: '/knowledge/publication', noCache: true } }

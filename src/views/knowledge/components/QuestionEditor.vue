@@ -155,8 +155,9 @@ function changeContentKind(value) {
 async function show(row) {
   const ticket = requests.start()
   saving.value = false
-  const current = (await getRecord('question', row.id)).data
+  const current = (await getRecord('question', row.id, { includeRecord: true })).data
   if (!requests.current(ticket)) return
+  if (current.questionV2) return ElMessage.info('此题请通过 v2 录题入口修订')
   if (['DELETED', 'RETIRED'].includes(current.status)) return ElMessage.warning('已删除或停用题目请先恢复为草稿')
   form.value = current
   form.value.kpIds ||= []

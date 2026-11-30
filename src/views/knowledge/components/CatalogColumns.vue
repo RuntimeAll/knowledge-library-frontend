@@ -1,5 +1,5 @@
 <template>
-  <el-table-column label="学科 / 资料类型" min-width="155"><template #default="{ row }">{{ label('subject', row.profile?.subject) }}<br>{{ label('resourceType', row.profile?.resourceType) }}</template></el-table-column>
+  <el-table-column label="学科 / 资料分类" min-width="155"><template #default="{ row }">{{ label('subject', row.profile?.subject) }}<br>{{ label('resourceType', row.profile?.resourceType) }}</template></el-table-column>
   <el-table-column v-if="kind === 'product'" label="使用角色" min-width="110"><template #default="{ row }">{{ label('audienceRole', row.profile?.audienceRole) }}</template></el-table-column>
   <el-table-column label="教材范围" min-width="240"><template #default="{ row }">
     <div v-for="scope in row.outlineScopes || []" :key="scope.outlineId">{{ scope.outlineTitle || '教材信息待加载' }} · {{ label('scopeKind', scope.scopeKind) }}<small v-if="scope.scopeKind === 'CHAPTERS'">（{{ scope.nodeIds?.length || 0 }} 处章节）</small></div>

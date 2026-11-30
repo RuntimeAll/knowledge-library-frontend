@@ -16,7 +16,13 @@
         <el-form-item v-if="scope.scopeKind === 'CHAPTERS'" label="章节">
           <el-tree-select v-model="scope.nodeIds" :data="nodeTree(catalogs[scope.outlineId]?.nodes)" :props="{ label: 'title', value: 'id', children: 'children' }" node-key="id" multiple show-checkbox check-strictly clearable filterable style="width:100%" placeholder="选择实际覆盖的章或节" @update:model-value="normalizeNodes(scope)" />
         </el-form-item>
-        <el-form-item label="范围说明"><el-input v-model="scope.note" maxlength="2000" /></el-form-item>
+        <el-form-item label="范围说明">
+          <el-input
+            v-model="scope.note"
+            maxlength="2000"
+            :placeholder="scope.scopeKind === 'CATALOG_ONLY' ? '记下缺失或待核对的章节，后续可补挂' : undefined"
+          />
+        </el-form-item>
       </template>
     </el-card>
     <span v-if="!modelValue.length" class="scope-meta">尚未声明教材范围</span>

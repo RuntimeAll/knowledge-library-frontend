@@ -3,8 +3,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { blankPublication, editablePublication, pendingStorageKey, readPending, savePending, commandIsUnsettled, moveItem, isCurrentPassedCheck, canDownloadPublication, checkedDownload } from '../src/views/knowledge/publication/publicationState.js'
 import { publicationInput, validatePublication } from '../src/views/knowledge/publication/publicationCommand.js'
-import { mapLimited, shareImages, writeClipboardText, formatBaidu, shareCodeFromLocation, withoutLegacyTopics } from '../src/publication/media.js'
-import { publicAssetUrl } from '../src/api/knowledge/publication-public.js'
+import { mapLimited, shareImages, writeClipboardText, formatBaidu, shareCodeFromLocation, withoutLegacyTopics, currentMaterialText } from '../src/publication/media.js'
+import { getPublicMaterials, publicAssetUrl } from '../src/api/knowledge/publication-public.js'
 import { validateTopicKeywords, currentTopicKeyword } from '../src/publication/topics.js'
 
 test('unknown sale retains original version and same key after storage reload', () => {
@@ -160,4 +160,25 @@ test('a topic copy requires the current public version and exact selected row, a
   assert.throws(() => currentTopicKeyword(record, '90071992547409932', 1, '课堂互动'), /资料已更新/)
   assert.throws(() => currentTopicKeyword({ ...record, topicKeywords: ['课堂互动', '科学课件'] }, record.contentVersion, 1, '课堂互动'), /资料已更新/)
   assert.throws(() => currentTopicKeyword({ ...record, topicKeywords: [] }, record.contentVersion, 0, '科学课件'), /资料已更新/)
+})
+
+test('copy reads the same version and never copies another published text version', () => {
+  assert.equal(currentMaterialText({ contentVersion: '7', text: '未折叠的完整正文' }, '7', 'BODY'), '未折叠的完整正文')
+  assert.throws(() => currentMaterialText({ contentVersion: '8', text: '已更新的正文' }, '7', 'BODY'), /资料已更新/)
+})
+
+test('materials keep their query string in older WebViews without URLSearchParams.size', async () => {
+  const size = Object.getOwnPropertyDescriptor(URLSearchParams.prototype, 'size')
+  const originalFetch = globalThis.fetch
+  try {
+    delete URLSearchParams.prototype.size
+    globalThis.fetch = async url => {
+      assert.equal(url, '/public/publications/' + 'a'.repeat(32) + '/materials?kind=BODY')
+      return { ok: true, json: async () => ({ code: 200, data: { contentVersion: '7', text: '正文' } }) }
+    }
+    assert.equal((await getPublicMaterials('a'.repeat(32), { kind: 'BODY' })).data.text, '正文')
+  } finally {
+    if (size) Object.defineProperty(URLSearchParams.prototype, 'size', size)
+    globalThis.fetch = originalFetch
+  }
 })

@@ -1,45 +1,80 @@
 <template>
-  <div class="knowledge-page">
-    <resource-list
-      ref="listRef"
-      type="outline"
-      :default-query="{ catalogKind: 'TEXTBOOK' }"
-      :action-width="300"
-      @add="edit()"
-      @edit="edit"
-      @detail="detail"
-    >
-      <template #filters="{ query }">
-        <el-form-item v-for="field in catalogFields" :key="field.key" :label="field.label">
-          <enum-select v-model="query[field.key]" :field="field.dict || field.key" :clearable="field.key !== 'catalogKind'" style="width: 150px" />
-        </el-form-item>
-      </template>
-      <template #columns>
-        <el-table-column v-for="field in catalogFields" :key="field.key" :label="field.label" width="130">
-          <template #default="{ row }">{{ label(field.dict || field.key, row[field.key]) }}</template>
-        </el-table-column>
-        <el-table-column label="修订年份 / ISBN" prop="edition" min-width="160" />
-        <el-table-column
-          label="说明"
-          prop="description"
-          min-width="300"
-          show-overflow-tooltip
-        />
-      </template>
-      <template #actions="{ row }">
-        <el-button
-          v-hasPermi="['knowledge:outline:query']"
-          link
-          type="primary"
-          @click="manage(row)"
-        >
-          管理目录
-        </el-button>
-      </template>
-    </resource-list>
+  <section class="knowledge-page outline-library" aria-labelledby="outline-title">
+    <header class="outline-heading">
+      <h1 id="outline-title">统一课程大纲</h1>
+    </header>
+    <section class="outline-branches" aria-label="课程大纲教材分支">
+      <resource-list
+        ref="listRef"
+        type="outline"
+        resource-label="教材分册"
+        :resolve-keyword="resolveBranchKeyword"
+        :show-selection="false"
+        :default-query="{ catalogKind: 'TEXTBOOK' }"
+        :action-width="168"
+        @add="edit()"
+        @edit="edit"
+        @detail="detail"
+      >
+        <template #filters="{ query }">
+          <el-form-item v-for="field in catalogFields" :key="field.key" :label="field.label">
+            <enum-select v-model="query[field.key]" :field="field.dict || field.key" style="width: 150px" />
+          </el-form-item>
+          <el-form-item label="目录覆盖">
+            <el-select v-model="query.coverageStatus" aria-label="目录覆盖" clearable placeholder="全部目录覆盖" style="width: 150px">
+              <el-option v-for="(name, value) in coverageLabels" :key="value" :label="name" :value="value" />
+            </el-select>
+          </el-form-item>
+        </template>
+        <template v-if="canReadOutline" #expand="{ row }">
+          <outline-branch-chapters
+            :key="chapterRevisions[row.id] || 0"
+            :outline-id="row.id"
+            :title="branchTitle(row)"
+            @browse="browseOutlineQuestions(row.id, $event)"
+          />
+        </template>
+        <template #title="{ row }">
+          <span class="branch-title">{{ branchTitle(row) }}</span>
+        </template>
+        <template #columns>
+          <el-table-column label="版次" min-width="178">
+            <template #default="{ row }">{{ editionLabel(row.edition) || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="目录覆盖" min-width="180">
+            <template #default="{ row }">
+              <el-tag :type="coverageTypes[row.coverageStatus] || 'info'">
+                {{ coverageLabels[row.coverageStatus] || '待评估' }}
+              </el-tag>
+              <span class="coverage-count">{{ row.nodeCount ?? '—' }} 节点</span>
+              <el-button
+                v-if="row.coverageStatus && row.coverageStatus !== 'COMPLETE'"
+                v-hasPermi="['knowledge:outline:query']"
+                link
+                type="primary"
+                @click="manage(row)"
+              >
+                查看待补
+              </el-button>
+            </template>
+          </el-table-column>
+          <el-table-column label="待挂章" width="98">
+            <template #default="{ row }">
+              <template v-if="row.pendingKpCount > 0 && canReadKp">
+                <el-button link type="primary" @click="browseKps(row.id, true)">{{ row.pendingKpCount }} 考点</el-button>
+              </template>
+              <span v-else>{{ row.pendingKpCount ?? '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="核对状态" width="110">
+            <template #default="{ row }">{{ label('outlineStatus', row.status) }}</template>
+          </el-table-column>
+        </template>
+      </resource-list>
+    </section>
     <el-dialog
       v-model="open"
-      :title="`${readonly ? '查看' : form.id ? '编辑' : '新增'}大纲`"
+      :title="`${readonly ? '查看' : form.id ? '编辑' : '新增'}目录分支`"
       width="650px"
       append-to-body
       destroy-on-close
@@ -51,7 +86,7 @@
         :disabled="readonly || saving"
         :rules="rules"
       >
-        <el-form-item label="大纲名称" prop="title">
+        <el-form-item label="分支名称" prop="title">
           <el-input v-model="form.title" maxlength="200" show-word-limit />
         </el-form-item>
         <el-form-item label="说明">
@@ -84,10 +119,15 @@
     </el-dialog>
     <el-drawer
       v-model="treeOpen"
-      :title="`大纲目录 · ${outline.title || ''}`"
+      :title="branchTitle(outline)"
       size="85%"
       destroy-on-close
     >
+      <outline-coverage-panel
+        :outline="outline"
+        @browse-pending="browseKps(outline.id, true)"
+        @updated="coverageUpdated"
+      />
       <el-button
         v-hasPermi="['knowledge:outline:edit']"
         type="primary"
@@ -98,14 +138,9 @@
         新增顶层节点
       </el-button>
       <el-button icon="Refresh" @click="loadTree">刷新</el-button>
-      <el-button v-hasPermi="['knowledge:question:list']" @click="browseQuestions()">按此大纲查内容</el-button>
-      <el-alert
-        :title="outline.catalogKind === 'TEXTBOOK' ? '教材大纲保存学科、教材版本、年级与学期。考点独立复用，已挂载但未核对章节的考点列在下方；按实际教材目录补齐章节后再关联。' : '这是历史资料覆盖目录，不属于教材大纲。'"
-        type="info"
-        :closable="false"
-        class="tree-tip"
-      />
+      <el-button v-hasPermi="['knowledge:question:list']" @click="browseQuestions()">按此分支查内容</el-button>
       <el-table
+        class="branch-chapters"
         v-loading="treeLoading"
         :data="tree"
         row-key="id"
@@ -152,9 +187,9 @@
           </template>
         </el-table-column>
       </el-table>
-      <template v-if="outline.catalogKind === 'TEXTBOOK'">
+      <template v-if="outline.catalogKind === 'TEXTBOOK' && canReadKp">
         <el-divider content-position="left">本教材挂载考点</el-divider>
-        <el-button v-hasPermi="['knowledge:kp:list']" plain class="mb8" @click="browseKps">在考点管理中查看</el-button>
+        <el-button v-hasPermi="['knowledge:kp:list']" plain class="mb8" @click="browseKps()">在考点管理中查看</el-button>
         <el-table v-loading="kpLoading" :data="boundKps" empty-text="尚未挂载考点，请在考点管理中选择此教材大纲">
           <el-table-column label="考点" prop="name" min-width="160" />
           <el-table-column label="定义" prop="description" min-width="220" show-overflow-tooltip />
@@ -208,25 +243,74 @@
         <el-button @click="nodeOpen = false">取消</el-button>
       </template>
     </el-dialog>
-  </div>
+  </section>
 </template>
-<script setup name="KnowledgeOutline">
+<script setup>
 import ResourceList from '../components/ResourceList.vue'
+import OutlineBranchChapters from './OutlineBranchChapters.vue'
+import OutlineCoveragePanel from './OutlineCoveragePanel.vue'
+import { coverageLabels, coverageTypes } from './coverage'
+import { buildChapterTree } from './chapter-tree'
+import { checkPermi } from '@/utils/permission'
 import RecordPicker from '../components/RecordPicker.vue'
 import RelationNames from '../components/RelationNames.vue'
 import EnumSelect from '../components/EnumSelect.vue'
 import OutlineBindings from '../components/OutlineBindings.vue'
-import { label, loadOutlineOptions } from '../components/labels'
+import { dictionaries, label, loadOutlineOptions, optionLists, optionStates } from '../components/labels'
 import { getRecord, saveRecord, knowledgeRequest, listRecords } from '@/api/knowledge'
 import { ElMessage, ElMessageBox } from 'element-plus'
+
+defineOptions({ name: 'KnowledgeOutline' })
+
 const catalogFields = [
-  { key: 'catalogKind', label: '大纲类型' },
   { key: 'subject', label: '科目' },
   { key: 'textbookVersion', label: '教材版本' },
   { key: 'grade', label: '年级' },
   { key: 'term', label: '学期' },
   { key: 'status', dict: 'outlineStatus', label: '核对状态' }
 ]
+const canReadOutline = computed(() => checkPermi(['knowledge:outline:query']))
+const canReadKp = computed(() => checkPermi(['knowledge:kp:list']))
+const chapterRevisions = reactive({})
+const volumeNames = { FIRST: '上册', SECOND: '下册' }
+
+function branchTitle(row) {
+  if (row.catalogKind === 'MATERIAL_COVERAGE') return row.title
+  const textbook = dictionaries.textbookVersion?.[row.textbookVersion]
+    || (optionStates.textbookVersion === 'ready' ? row.textbookVersion : '')
+  const grade = dictionaries.grade?.[row.grade]
+  const subject = dictionaries.subject?.[row.subject]
+  return [textbook, grade, volumeNames[row.term], subject].filter(Boolean).join('') || '教材目录'
+}
+
+function resolveBranchKeyword(keyword) {
+  const title = keyword.trim()
+  for (const textbook of optionLists.textbookVersion || []) {
+    if (!title.startsWith(textbook.label)) continue
+    for (const grade of optionLists.grade || []) {
+      const volume = textbook.label + grade.label
+      if (!title.startsWith(volume)) continue
+      const termAndSubject = title.slice(volume.length)
+      const term = Object.keys(volumeNames).find(key => termAndSubject.startsWith(volumeNames[key]))
+      const subject = term && (optionLists.subject || []).find(option => option.label === termAndSubject.slice(volumeNames[term].length))
+      if (subject) return { textbookVersion: textbook.value, grade: grade.value, term, subject: subject.value }
+    }
+  }
+  return { title }
+}
+
+function editionLabel(edition) {
+  const value = (edition || '').trim()
+  const revision = value.match(/^(?:[0-9]{4}年(?:[0-9]{1,2}月)?)?第[0-9一二三四五六七八九十]+版/)
+  if (revision) return revision[0]
+  const isbn = value.match(/ISBN\s*([0-9Xx-]+)/i)
+  if (isbn) return 'ISBN ' + isbn[1]
+  const year = value.match(/^([0-9]{4})(?:年?版)?$/) || value.match(/（([0-9]{4})）$/)
+  if (year) return year[1] + '版'
+  const electronic = value.match(/^教育部审定([0-9]{4}).*电子版/)
+  return electronic ? electronic[1] + '电子版' : ''
+}
+
 const listRef = ref(),
   formRef = ref(),
   nodeRef = ref(),
@@ -255,14 +339,21 @@ watch(() => [route.path, route.query.outlineId, route.query.nodeId], syncRoute)
 onMounted(syncRoute)
 function browseQuestions(node) {
   treeOpen.value = false
-  router.push({ path: '/knowledge/question', query: { outlineId: outline.value.id, outlineNodeId: node?.id } })
+  browseOutlineQuestions(outline.value.id, node?.id)
 }
-function browseKps() {
+function browseOutlineQuestions(outlineId, outlineNodeId) {
+  router.push({ path: '/knowledge/question', query: { outlineId, outlineNodeId, view: 'maintenance' } })
+}
+function browseKps(outlineId = outline.value.id, pending = false) {
   treeOpen.value = false
-  router.push({ path: '/knowledge/kp', query: { outlineId: outline.value.id } })
+  router.push({ path: '/knowledge/kp', query: { outlineId, missingChapter: pending ? 'true' : undefined } })
+}
+function coverageUpdated(data) {
+  if (String(outline.value.id) === String(data.id)) outline.value = data
+  listRef.value.reload()
 }
 async function loadKps() {
-  if (outline.value.catalogKind !== 'TEXTBOOK') return
+  if (outline.value.catalogKind !== 'TEXTBOOK' || !canReadKp.value) return
   kpLoading.value = true
   try {
     const result = await listRecords('kp', { ...kpQuery, outlineId: outline.value.id })
@@ -287,9 +378,14 @@ async function save() {
   if (!(await formRef.value.validate().catch(() => false))) return
   saving.value = true
   try {
-    await saveRecord('outline', form.value)
+    const { id, rowVersion, title, description, catalogKind, subject, textbookVersion,
+      grade, term, edition, catalogSource, status, remark } = form.value
+    await saveRecord('outline', {
+      id, rowVersion, title, description, catalogKind, subject, textbookVersion,
+      grade, term, edition, catalogSource, status, remark
+    })
     await loadOutlineOptions(true)
-    ElMessage.success('大纲保存成功')
+    ElMessage.success('目录分支已保存')
     open.value = false
     listRef.value.reload()
   } finally {
@@ -297,7 +393,7 @@ async function save() {
   }
 }
 async function manage(row) {
-  outline.value = { id: row.id, title: row.title }
+  outline.value = { ...row }
   kpQuery.pageNum = 1
   boundKps.value = []
   kpTotal.value = 0
@@ -313,26 +409,7 @@ async function loadTree() {
     treeLoading.value = false
   }
 }
-const tree = computed(() => {
-  const rows = (outline.value.nodes || []).map((item) => ({
-      ...item,
-      children: []
-    })),
-    map = new Map(rows.map((item) => [String(item.id), item])),
-    roots = []
-  rows.forEach((item) => {
-    const parent = map.get(String(item.parentId))
-    if (parent && String(parent.id) !== String(item.id))
-      parent.children.push(item)
-    else roots.push(item)
-  })
-  const sort = (nodes) => {
-    nodes.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
-    nodes.forEach((item) => sort(item.children))
-  }
-  sort(roots)
-  return roots
-})
+const tree = computed(() => buildChapterTree(outline.value.nodes))
 const parentOptions = computed(() => {
   const filter = (nodes) =>
     nodes
@@ -363,7 +440,8 @@ async function saveNode() {
     })
     ElMessage.success('目录节点保存成功')
     nodeOpen.value = false
-    await loadTree()
+    invalidateBranchChapters()
+    await Promise.all([loadTree(), listRef.value.reload()])
   } finally {
     saving.value = false
   }
@@ -380,11 +458,36 @@ async function removeNode(row) {
   }
   await knowledgeRequest(`/outline/node/${row.id}`, 'delete')
   ElMessage.success('节点删除成功')
-  await loadTree()
+  invalidateBranchChapters()
+  await Promise.all([loadTree(), listRef.value.reload()])
+}
+function invalidateBranchChapters() {
+  const id = outline.value.id
+  chapterRevisions[id] = (chapterRevisions[id] || 0) + 1
 }
 </script>
 <style scoped>
-.tree-tip {
-  margin: 16px 0;
+.outline-heading {
+  margin: 20px 20px 0;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--el-border-color-light);
+}
+.outline-heading h1 {
+  margin: 0;
+  font-size: 23px;
+  color: var(--el-text-color-primary);
+}
+.branch-title {
+  display: block;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.5;
+}
+.coverage-count {
+  margin-inline-start: 8px;
+  color: var(--el-text-color-secondary);
+}
+.branch-chapters {
+  margin-top: 16px;
 }
 </style>

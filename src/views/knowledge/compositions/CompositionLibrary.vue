@@ -71,7 +71,7 @@
     </el-table>
     <pagination v-show="total > 0" v-model:page="filters.pageNum" v-model:limit="filters.pageSize" :total="total" @pagination="load" />
     <composition-editor ref="editor" @saved="onSaved" @stale="reloadCurrent" />
-    <composition-detail ref="detail" enable-version-list :can-read-question="canReadQuestion" />
+    <composition-detail ref="detail" enable-version-list show-file-preview :can-read-question="canReadQuestion" />
   </div>
 </template>
 

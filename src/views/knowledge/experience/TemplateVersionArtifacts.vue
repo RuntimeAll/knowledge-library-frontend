@@ -18,6 +18,11 @@
       <el-button link type="primary" @click="load">重试</el-button>
     </el-alert>
     <template v-else-if="sample">
+      <div v-if="sampleOptions.length > 1" class="sample-actions sample-options" role="group" aria-label="选择预览样张">
+        <el-button v-for="item in sampleOptions" :key="item.key" size="small"
+          :type="sample.key === item.key ? 'primary' : undefined" :aria-pressed="sample.key === item.key"
+          @click="selectedSampleKey = item.key">{{ item.selectionLabel || '已归档成品' }}</el-button>
+      </div>
       <div class="sample-heading">
         <strong>{{ sample.title }}</strong>
         <span>{{ sample.label }}{{ sample.role === 'COMBINED' ? '题目与解析' : sample.role ? label('audienceRole', sample.role) : '' }}</span>
@@ -68,7 +73,9 @@ const user = useUserStore()
 const loading = ref(false)
 const error = ref('')
 const emptyState = ref('')
-const sample = shallowRef(null)
+const sampleOptions = shallowRef([])
+const selectedSampleKey = ref('')
+const sample = computed(() => sampleOptions.value.find(item => item.key === selectedSampleKey.value) || sampleOptions.value[0])
 const job = shallowRef(null)
 const requests = createRequestGeneration()
 const historyRequests = createRequestGeneration()
@@ -83,6 +90,12 @@ const canQueryRenders = computed(() => checkPermi(['knowledge:render:query']))
 const canPreviewRenders = computed(() => checkPermi(['knowledge:render:download']))
 const canReadArchive = computed(() => checkPermi(['knowledge:product:query']) && checkPermi(['knowledge:asset:download']))
 const canReadSource = computed(() => checkPermi(['knowledge:asset:query']) && checkPermi(['knowledge:asset:download']))
+const sourcePreviewKeys = [
+  ['book-sample', '整册排版样张'],
+  ['practice-sample', '四种专项页'],
+  ['segment-cover-sample', '线段计算封面']
+]
+const inlineSourceMimeType = /^(application\/pdf|image\/(png|jpeg|webp|gif))$/
 
 async function renderRecords(versionId, pageNum, pageSize) {
   const records = await listRenderJobs({ pageNum, pageSize, templateVersionId: versionId, status: 'SUCCEEDED' })
@@ -144,57 +157,78 @@ async function archiveSample(experienceId, versionId) {
   }
 }
 
-async function sourceSample(experienceId, versionId) {
+async function sourceFileSample(versionId, entry, caption) {
+  if (!entry?.assetId || !/^[a-f0-9]{64}$/.test(entry.sha256 || '') || !inlineSourceMimeType.test(entry.mimeType || '')) return null
+  const { data: asset } = await getRecord('asset', entry.assetId)
+  if (!asset || String(asset.assetId) !== String(entry.assetId) || asset.status !== 'READY'
+    || asset.sha256 !== entry.sha256 || asset.contentType !== entry.mimeType) return null
+  return {
+    key: `source-${versionId}-${entry.resourceKey}-${entry.assetId}`,
+    title: asset.originalName || caption,
+    fileName: asset.originalName,
+    label: caption,
+    selectionLabel: caption,
+    contentType: entry.mimeType,
+    read: () => readVerifiedAsset(entry.assetId, entry.sha256)
+  }
+}
+
+async function sourceSamples(experienceId, versionId, allowOriginal) {
   const { data: version } = await getExperienceVersion(versionId)
   if (String(version.id) !== versionId || String(version.experienceId) !== experienceId) {
     throw new Error('源文件所属模板版本不正确')
   }
+  const assets = (version.assets || []).filter(item => item.assetRole === 'TEMPLATE_SOURCE')
+  const previews = (await Promise.all(sourcePreviewKeys.map(([key, caption]) =>
+    sourceFileSample(versionId, assets.find(item => item.resourceKey === key), caption)
+  ))).filter(Boolean)
+  if (previews.length || !allowOriginal) return previews
+
   const entryKey = version.definition?.source?.entryResourceKey
-  const entry = (version.assets || []).find(item => item.resourceKey === entryKey && item.assetRole === 'TEMPLATE_SOURCE')
-  if (!entry || !/^(application\/pdf|image\/(png|jpeg|webp|gif))$/.test(entry.mimeType || '')) return null
-  const { data: asset } = await getRecord('asset', entry.assetId)
-  if (!asset || String(asset.assetId) !== String(entry.assetId) || asset.status !== 'READY' || !entry.sha256 || asset.sha256 !== entry.sha256) {
-    return null
-  }
-  return {
-    key: `source-${versionId}-${entry.assetId}`,
-    title: asset.originalName || '模板原件',
-    label: '模板原件',
-    contentType: asset.contentType,
-    read: () => readVerifiedAsset(entry.assetId, entry.sha256)
-  }
+  const original = await sourceFileSample(versionId, assets.find(item => item.resourceKey === entryKey), '模板原件')
+  return original ? [original] : []
 }
 
 async function load() {
   const ticket = requests.start()
   const version = props.version
   resetHistory()
-  sample.value = null
+  sampleOptions.value = []
+  selectedSampleKey.value = ''
   job.value = null
   loading.value = false
   error.value = ''
   emptyState.value = ''
   if (!version?.id || !user.token) return
-  if (version.status === 'DRAFT') {
+  const fromSource = props.experience.experienceType === 'SOURCE_TEMPLATE'
+  const draft = version.status === 'DRAFT'
+  if (draft && !fromSource) {
     emptyState.value = '此草稿暂无实际成品'
     return
   }
   const versionId = String(version.id)
-  const fromSource = props.experience.experienceType === 'SOURCE_TEMPLATE'
   loading.value = true
   try {
     const experienceId = String(props.experience.id)
     const detail = !fromSource && canQueryRenders.value ? await findRender(versionId) : null
     if (!requests.current(ticket)) return
     const rendered = detail && canPreviewRenders.value ? renderSample(detail) : null
-    const archived = !rendered && canReadArchive.value ? await archiveSample(experienceId, versionId) : null
+    const archived = !draft && !rendered && canReadArchive.value ? await archiveSample(experienceId, versionId) : null
     if (!requests.current(ticket)) return
-    const original = !archived && fromSource && canReadSource.value ? await sourceSample(experienceId, versionId) : null
+    const source = fromSource && canReadSource.value
+      ? await sourceSamples(experienceId, versionId, !draft && !archived).catch(cause => {
+        if (!archived) throw cause
+        return []
+      })
+      : []
     if (!requests.current(ticket)) return
     job.value = archived ? null : detail
-    sample.value = rendered || archived || original
+    const preferred = rendered || archived
+    sampleOptions.value = preferred ? [preferred, ...source] : source
     if (fromSource) {
-      emptyState.value = '本版本暂无已关联的成品。源文件可从「查看与取源」取得。'
+      emptyState.value = draft
+        ? (canReadSource.value ? '此草稿尚未关联样卷。可在「版本配置」查看源文件。' : '当前账号无权查看样卷')
+        : '本版本暂无已关联的成品。源文件可从「查看与取源」取得。'
     } else if (!canQueryRenders.value && !canReadArchive.value) {
       emptyState.value = '当前账号无权查看成品'
     } else {
@@ -257,7 +291,7 @@ function openJob(row, preview = false) {
 }
 
 watch(
-  [() => props.version?.id, () => props.version?.status, () => props.allowOtherVersion, () => user.token, canQueryRenders, canPreviewRenders, canReadArchive, canReadSource],
+  [() => props.version?.id, () => props.version?.status, () => props.version?.rowVersion, () => props.allowOtherVersion, () => user.token, canQueryRenders, canPreviewRenders, canReadArchive, canReadSource],
   load,
   { immediate: true }
 )
@@ -276,6 +310,7 @@ onBeforeUnmount(() => {
 .preview-note { margin: 12px 0 0; }
 .sample-heading { margin: 12px 0; }
 .sample-actions { display: flex; flex-wrap: wrap; }
+.sample-options { margin-top: 12px; }
 .sample-history { margin-top: 12px; }
 .sample-heading strong { min-width: 0; overflow-wrap: anywhere; }
 </style>

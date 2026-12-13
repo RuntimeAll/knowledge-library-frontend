@@ -27,7 +27,7 @@
       <section v-if="loaded" class="reading-content" aria-label="题目内容">
         <section class="reading-section">
           <h2>{{ question.contentKind === 'KNOWLEDGE' ? '知识内容' : '题干' }}</h2>
-          <question-v2-detail v-if="question.questionV2" :record="question.questionV2" />
+          <question-v2-detail v-if="questionV2" :record="questionV2" />
           <html-preview v-else-if="question.stemHtml" :html="question.stemHtml"
             :layout-mode="question.layoutMode" :pagination-mode="question.paginationMode" adaptive />
           <p v-else class="reading-empty">{{ question.stemText || '暂无内容' }}</p>
@@ -95,7 +95,7 @@
               {{ label('creationKind', question.creationKind) }}
             </el-descriptions-item>
             <el-descriptions-item label="难度">
-              <classification-tag field="difficulty" :value="question.difficulty" />
+              {{ teaching.difficulty }}
             </el-descriptions-item>
             <el-descriptions-item label="呈现方式">{{ label('layoutMode', question.layoutMode) }}</el-descriptions-item>
             <el-descriptions-item label="内容单元">
@@ -112,13 +112,13 @@
               {{ question.rowVersion }}
             </el-descriptions-item>
             <el-descriptions-item label="考点">
-              <relation-names type="kp" :ids="question.kpIds" />
+              <relation-names type="kp" :ids="teaching.points" hide-unreadable />
             </el-descriptions-item>
-            <el-descriptions-item v-if="question.questionV2?.metadata?.methods?.length" label="方法">
-              {{ question.questionV2.metadata.methods.map(methodLabel).join('、') }}
+            <el-descriptions-item v-if="teaching.primary.length" label="主考点">
+              <relation-names type="kp" :ids="teaching.primary" hide-unreadable />
             </el-descriptions-item>
-            <el-descriptions-item v-if="question.questionV2?.metadata?.goalTypes?.length" label="所求">
-              {{ question.questionV2.metadata.goalTypes.join('、') }}
+            <el-descriptions-item v-for="[name, value] in teaching.rows" :key="name" :label="name">
+              <span class="teaching-value">{{ value }}</span>
             </el-descriptions-item>
           </el-descriptions>
 
@@ -230,6 +230,7 @@
 <script setup>
 import { getRecord, knowledgeRequest, exportQuestions } from '@/api/knowledge'
 import { label } from './labels'
+import { currentQuestionProjection, questionTeachingMetadata } from './question-teaching-metadata'
 import HtmlPreview from './HtmlPreview.vue'
 import ClassificationTag from './ClassificationTag.vue'
 import RelationNames from './RelationNames.vue'
@@ -265,20 +266,21 @@ const matchedGroups = computed(() => {
   const prefix = queryOccurrences.value ? '本次查询命中' : '当前'
   return [{ title:`${prefix}的有效真题出处`,rows:context.matchedExamOccurrences || [] }, {title:`${prefix}的错题收录出处`,rows:context.matchedWrongOccurrences || []}]
 })
-const methodRoles = { MAIN: '主方法', AUX: '辅助方法' }
-const methodLabel = method => methodRoles[method.role] ? method.name + '（' + methodRoles[method.role] + '）' : method.name
+const teaching = computed(() => questionTeachingMetadata(question.value))
+const questionV2 = computed(() => currentQuestionProjection(question.value, question.value.questionV2))
 const readingRegions = computed(() => {
-  const { contentKind, questionV2 } = question.value
+  const { contentKind } = question.value
+  const record = questionV2.value
   const answerTitle = contentKind === 'KNOWLEDGE' ? '知识说明' : '答案'
   return [
     { field: 'analysisHtml', title: '解析', empty: '暂无解析' },
     { field: 'answerHtml', title: answerTitle, empty: '暂无' + answerTitle }
   ].map(region => {
     const parts = []
-    if (questionV2?.[region.field]) {
-      parts.push({ key: 'question', html: questionV2[region.field] })
+    if (record?.[region.field]) {
+      parts.push({ key: 'question', html: record[region.field] })
     }
-    for (const [index, item] of (questionV2?.items || []).entries()) {
+    for (const [index, item] of (record?.items || []).entries()) {
       if (item[region.field]) {
         parts.push({ key: 'item:' + item.key, title: '第 ' + (index + 1) + ' 小问', html: item[region.field] })
       }
@@ -351,6 +353,9 @@ async function download() {
 defineExpose({ show })
 </script>
 <style scoped>
+.teaching-value {
+  overflow-wrap: anywhere;
+}
 .question-reading {
   min-width: 0;
 }

@@ -5,7 +5,7 @@
         {{ binding.outlineTitle }}
       </router-link>
       <div class="binding-detail">
-        {{ [label('subject', binding.subject), label('textbookVersion', binding.textbookVersion), label('grade', binding.grade), label('term', binding.term)].join(' · ') }}
+        {{ bindingLabels(binding).join(' · ') }}
         <span v-if="binding.edition"> · {{ binding.edition }}</span>
         <div>{{ binding.nodeTitle || '待定位章节' }}</div>
       </div>
@@ -14,12 +14,21 @@
   </div>
 </template>
 <script setup>
-import { label } from './labels'
+import { dictionaries, loadDictionary, loadOutlineOptions } from './labels'
 defineProps({ bindings: { type: Array, default: () => [] } })
+loadDictionary('subject')
+loadOutlineOptions()
+function bindingLabels(binding) {
+  const fields = { subject: '学科', textbookVersion: '教材', grade: '年级', term: '学期' }
+  return Object.entries(fields).flatMap(([field, name]) => {
+    const value = binding[field]
+    return value ? [dictionaries[field]?.[value] || `${name} ${value}`] : []
+  })
+}
 </script>
 <style scoped>
 .outline-bindings { display: flex; flex-direction: column; gap: 8px; }
-.outline-link { color: var(--el-color-primary); line-height: 1.8; }
+.outline-link { color: var(--el-color-primary-dark-2); line-height: 1.8; }
 .outline-link:hover { text-decoration: underline; }
-.binding-detail { color: #909399; font-size: 12px; line-height: 1.6; }
+.binding-detail { color: var(--el-text-color-regular); font-size: 12px; line-height: 1.6; }
 </style>

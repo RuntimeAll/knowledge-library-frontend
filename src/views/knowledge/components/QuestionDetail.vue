@@ -12,9 +12,9 @@
       <section v-if="loaded" class="question-type" aria-label="题目类型">
         <div class="type-values">
           <h2>{{ question.contentKind === 'KNOWLEDGE' ? '知识类型' : '题目类型' }}</h2>
-          <classification-tag v-if="question.subject" field="subject" :value="question.subject" />
-          <classification-tag v-if="question.questionType" field="questionType" :value="question.questionType" />
-          <classification-tag v-if="question.contentKind" field="contentKind" :value="question.contentKind" />
+          <classification-tag v-if="question.subject" field="subject" :value="question.subject" unknown-label="学科待核" />
+          <classification-tag v-if="question.questionType" field="questionType" :value="question.questionType" unknown-label="题型待核" />
+          <classification-tag v-if="question.contentKind" field="contentKind" :value="question.contentKind" unknown-label="内容类型待核" />
         </div>
         <question-review-panel
           v-if="question.rowVersion != null"
@@ -42,6 +42,11 @@
           <p v-if="!region.parts.length" class="reading-empty">{{ region.empty }}</p>
         </section>
       </section>
+
+      <question-relationship-panel
+        v-if="loaded" :question="question" :teaching="teaching"
+        @changed="applyVerifiedRevision" @read="reload"
+      />
 
       <details v-if="loaded" :key="question.id" class="related-details" @toggle="relatedOpen = $event.target.open">
         <summary>关联资料</summary>
@@ -107,15 +112,6 @@
               <el-tag :type="question.isRealExam ? 'success' : 'info'">
                 {{ question.isRealExam ? '当前有效真题' : '当前无有效真题证明' }}
               </el-tag>
-            </el-descriptions-item>
-            <el-descriptions-item label="行版本">
-              {{ question.rowVersion }}
-            </el-descriptions-item>
-            <el-descriptions-item label="考点">
-              <relation-names type="kp" :ids="teaching.points" hide-unreadable />
-            </el-descriptions-item>
-            <el-descriptions-item v-if="teaching.primary.length" label="主考点">
-              <relation-names type="kp" :ids="teaching.primary" hide-unreadable />
             </el-descriptions-item>
             <el-descriptions-item v-for="[name, value] in teaching.rows" :key="name" :label="name">
               <span class="teaching-value">{{ value }}</span>
@@ -234,6 +230,7 @@ import { currentQuestionProjection, questionTeachingMetadata } from './question-
 import HtmlPreview from './HtmlPreview.vue'
 import ClassificationTag from './ClassificationTag.vue'
 import RelationNames from './RelationNames.vue'
+import QuestionRelationshipPanel from '../question/QuestionRelationshipPanel.vue'
 import Occurrences from './Occurrences.vue'
 import AssetFiles from './AssetFiles.vue'
 import QuestionEditor from './QuestionEditor.vue'
@@ -337,6 +334,13 @@ async function changed() {
   }
   emit('changed', question.value)
 }
+function applyVerifiedRevision(current) {
+  question.value = current
+  queryMatchReasons.value = []
+  queryOccurrences.value = null
+  emit('loaded', current)
+  emit('changed', current)
+}
 async function download() {
   exporting.value = true
   try {
@@ -350,7 +354,7 @@ async function download() {
     exporting.value = false
   }
 }
-defineExpose({ show })
+defineExpose({ show, close: () => { open.value = false } })
 </script>
 <style scoped>
 .teaching-value {
@@ -395,7 +399,7 @@ defineExpose({ show })
   margin: 8px 0 4px;
 }
 .reading-empty {
-  color: var(--el-text-color-secondary);
+  color: var(--el-text-color-regular);
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

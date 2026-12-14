@@ -8,7 +8,19 @@ export function currentQuestionProjection(question, projection) {
   if (Object.hasOwn(projection, 'questionId') && String(projection.questionId) !== String(question.id)) return
   if (Object.hasOwn(projection, 'rowVersion') && (question.rowVersion == null ||
     String(projection.rowVersion) !== String(question.rowVersion))) return
+  if (projection.contentRevisionId != null && (question.contentRevisionId == null ||
+    String(projection.contentRevisionId) !== String(question.contentRevisionId))) return
   return projection
+}
+
+export function questionVersionEvidence(question) {
+  const projections = [question.questionV2, question.similarityMetadata, question.record]
+  const conflict = projections.some(projection => projection && !currentQuestionProjection(question, projection))
+  return {
+    conflict,
+    hasRevision: relationId(question.contentRevisionId) !== undefined,
+    revisionId: relationId(question.contentRevisionId)
+  }
 }
 
 export function readingMetadata(question) {
@@ -37,8 +49,7 @@ const difficultyBands = { EASY: '基础', MEDIUM: '中等', HARD: '较难' }
 const label = (dictionary, code) => Object.hasOwn(dictionary, code) ? dictionary[code] : undefined
 const list = value => Array.isArray(value) ? value : []
 const displayList = values => [...new Set(values.filter(Boolean))].join('、') || undefined
-const roleLabel = (name, role) => name && (role ? name + '（' + role + '）' : name)
-const relationId = value => (typeof value === 'string' || Number.isSafeInteger(value)) &&
+export const relationId = value => (typeof value === 'string' || Number.isSafeInteger(value)) &&
   /^[1-9][0-9]{0,18}$/.test(String(value)) ? String(value) : undefined
 
 export function questionTeachingMetadata(question) {
@@ -48,18 +59,31 @@ export function questionTeachingMetadata(question) {
   const difficulty = metadata.difficultyLevel
   const hasLevel = Number.isInteger(difficulty) && difficulty >= 1 && difficulty <= 5
   const coefficient = metadata.difficultyCoefficient
-  const chapterNames = new Map(list(question.chapterNames).map(entry => [relationId(entry?.id), entry?.name]))
+  const chapterNames = new Map(list(question.chapterNames).map(entry => [relationId(entry?.id), entry]))
+  const chapters = list(metadata.chapterRefs).flatMap(chapter => {
+    const nodeId = relationId(chapter?.nodeId)
+    if (!nodeId) return []
+    const details = chapterNames.get(nodeId)
+    return [{
+      nodeId, outlineId: relationId(details?.outlineId), name: details?.name,
+      role: label(chapterRoles, chapter.role)
+    }]
+  })
+  const methods = list(metadata.methods).flatMap((method, index) => {
+    const name = typeof method?.name === 'string' ? method.name.trim() : ''
+    if (!name) return []
+    return [{
+      order: index + 1, name, role: label(methodRoles, method.role),
+      code: typeof method.methodCode === 'string' ? method.methodCode : undefined
+    }]
+  })
   return {
     primary: primary && points.includes(primary) ? [primary] : [],
     points,
+    chapters,
+    methods,
     difficulty: hasLevel ? difficulty + ' 星' : label(difficultyBands, metadata.difficulty) || '未标注',
     rows: [
-      ['教材章节', displayList(list(metadata.chapterRefs).map(chapter => {
-        const id = relationId(chapter?.nodeId)
-        return id && roleLabel(chapterNames.get(id), label(chapterRoles, chapter?.role))
-      }))],
-      ['解题方法', displayList(list(metadata.methods).map(method =>
-        roleLabel(typeof method?.name === 'string' ? method.name.trim() : '', label(methodRoles, method?.role))))],
       ['考查目标', displayList(list(metadata.goalTypes).map(goal =>
         label(goals, goal) ?? (typeof goal === 'string' && /[\u3400-\u9fff]/u.test(goal) ? goal.trim() : undefined)))],
       ['题目场景', label(contexts, metadata.contextType)],

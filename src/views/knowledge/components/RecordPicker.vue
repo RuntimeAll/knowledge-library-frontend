@@ -24,7 +24,7 @@
     <el-dialog
       v-model="open"
       :title="`选择${resourceNames[type]}`"
-      width="850px"
+      width="min(850px, calc(100vw - 20px))"
       append-to-body
     >
       <el-form inline @submit.prevent="search">

@@ -1,4 +1,5 @@
-import { listRecords } from './index'
+import { knowledgeRequest, listRecords } from './index'
+import request from '@/utils/request'
 
 // Explicit selected identities, not an unbounded business-list download.
 export async function getQuestionsByIds(ids, purpose = 'MAINTENANCE') {
@@ -10,3 +11,16 @@ export async function getQuestionsByIds(ids, purpose = 'MAINTENANCE') {
   const responses = await Promise.all(batches.map(batch => listRecords('question', { ids: batch.join(','), purpose, pageNum: 1, pageSize: 100 })))
   return responses.flatMap(response => response.rows || [])
 }
+
+export const getQuestionIntakeOrigin = () => knowledgeRequest('/import/schema')
+
+export const getQuestionIntakeReceipt = id =>
+  knowledgeRequest(`/import/intake/${encodeURIComponent(id)}`)
+
+export const submitQuestionLinkRevision = data => request({
+  url: '/knowledge/import/intake',
+  method: 'post',
+  data,
+  timeout: 120000,
+  headers: { repeatSubmit: false }
+})

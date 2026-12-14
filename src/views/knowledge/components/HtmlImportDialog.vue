@@ -2,7 +2,7 @@
   <el-dialog
     v-model="open"
     :title="dialogTitle"
-    width="950px"
+    width="min(950px, calc(100vw - 20px))"
     append-to-body
     destroy-on-close
     :close-on-click-modal="!busy"
@@ -47,6 +47,8 @@
             >
               读取批次结果
             </el-button>
+            <el-button v-hasPermi="['knowledge:import:query']" plain :loading="readingBatch"
+              :disabled="busy || !!pendingImport" @click="loadSavedBatch(true)">读取统一录题回执</el-button>
           </el-form-item>
         </el-form>
         <p class="form-hint">
@@ -208,7 +210,7 @@
         <html-preview :html="previewHtml" />
       </el-collapse-item>
     </el-collapse>
-    <import-batch-result v-if="result" :result="result" :busy="busy" :resuming="resuming" :lease-active="!!leaseActive" :recovery-notice="recoveryNotice" @refresh="refreshResult" @resume="resumeBatch" />
+    <import-batch-result v-if="result" :result="result" :intake="intake" :unified="unified" :selected-item="selectedItem" :busy="busy" :resuming="resuming" :lease-active="!!leaseActive" :recovery-notice="recoveryNotice" @refresh="refreshResult" @resume="resumeBatch" />
     <template #footer>
       <el-button
         v-if="!pendingImport || importPhase === 'sending'"
@@ -237,6 +239,7 @@ import {
   resumeImport
 } from '@/api/knowledge'
 import RecordPicker from './RecordPicker.vue'
+import { getQuestionIntakeReceipt } from '@/api/knowledge/question'
 import RelationNames from './RelationNames.vue'
 import EnumSelect from './EnumSelect.vue'
 import HtmlPreview from './HtmlPreview.vue'
@@ -287,6 +290,7 @@ const open = ref(false),
   busy = ref(false),
   exporting = ref(false),
   instanceId = ref('')
+const unified = ref(false), intake = ref([]), selectedItem = ref('')
 const batchLookup = ref(''),
   readingBatch = ref(false),
   resuming = ref(false),
@@ -377,6 +381,9 @@ async function show(intent = 'create', record = null) {
   htmlFile.value = null
   resourceFiles.value = []
   result.value = null
+  unified.value = false
+  intake.value = []
+  selectedItem.value = ''
   previewHtml.value = ''
   preflightError.value = ''
   idempotencyKey.value = newKey()
@@ -644,13 +651,23 @@ async function lookupOriginalImport(submission, current) {
 }
 async function refreshResult() {
   if (pendingImport.value) return recoverImport()
-  await loadBatch(result.value.batchId)
+  await loadBatch(result.value.batchId, unified.value)
 }
-async function loadSavedBatch() {
-  if (canLookupImport.value && !busy.value && !pendingImport.value) await loadBatch()
+async function loadSavedBatch(useIntake = false) {
+  if (canLookupImport.value && !busy.value && !pendingImport.value) {
+    selectedItem.value = ''
+    await loadBatch(undefined, useIntake === true)
+  }
 }
-function applyBatch(batch) {
+async function showBatch(batchId, clientKey) {
+  if (!canLookupImport.value || busy.value || pendingImport.value) return
+  show()
+  selectedItem.value = typeof clientKey === 'string' ? clientKey : ''
+  await loadBatch(batchId, true)
+}
+function applyBatch(batch, entries = []) {
   result.value = batch
+  intake.value = entries
   batchLookup.value = String(batch.batchId)
   if (batch.status === 'RECEIVING' && batch.idempotencyKey)
     idempotencyKey.value = batch.idempotencyKey
@@ -663,7 +680,7 @@ function applyBatch(batch) {
     /* Keeping a receipt in this tab is optional. */
   }
 }
-async function loadBatch(id) {
+async function loadBatch(id, useIntake = false) {
   const batchId =
     typeof id === 'string' || typeof id === 'number'
       ? String(id)
@@ -673,9 +690,17 @@ async function loadBatch(id) {
   const ticket = batchRequests.start()
   readingBatch.value = true
   try {
-    const batch = (await knowledgeRequest(`/import/${batchId}`)).data
+    const response = useIntake
+      ? await getQuestionIntakeReceipt(batchId)
+      : await knowledgeRequest(`/import/${batchId}`)
     if (!batchRequests.current(ticket)) return null
-    applyBatch(batch)
+    const batch = useIntake ? response.data?.batch : response.data
+    if (String(batch?.batchId) !== batchId.replace(/^0+(?=\d)/, '')) {
+      ElMessage.error('回执批次无法与原批次编号对账')
+      return null
+    }
+    unified.value = useIntake
+    applyBatch(batch, useIntake && Array.isArray(response.data.intake) ? response.data.intake : [])
     if (['SUCCESS', 'PARTIAL', 'FAILED'].includes(result.value.status))
       emit('completed', result.value)
     return result.value
@@ -712,7 +737,7 @@ async function resumeBatch() {
     }
   }
 }
-defineExpose({ show })
+defineExpose({ show, showBatch, close: () => { if (!busy.value) open.value = false } })
 </script>
 <style scoped>
 .import-tools {

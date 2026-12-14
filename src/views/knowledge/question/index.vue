@@ -23,6 +23,21 @@
         <question-list-title :text="row.title || row.name || ''" />
       </template>
       <template #filters="{ query }">
+        <el-form-item label="题元待办">
+          <el-select v-model="query.relationshipIssue" clearable placeholder="全部题元状态" style="width: 168px">
+            <el-option v-for="(name, issue) in questionIssues" :key="issue" :label="name" :value="issue" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="解法编码">
+          <el-input v-model.trim="query.methodCode" maxlength="64" clearable placeholder="输入稳定码"
+            @update:model-value="value => { if (!value) query.methodRole = undefined }" />
+        </el-form-item>
+        <el-form-item v-if="query.methodCode" label="解法角色">
+          <el-select v-model="query.methodRole" clearable placeholder="全部角色" style="width: 136px">
+            <el-option label="主解法" value="MAIN" />
+            <el-option label="辅助解法" value="AUX" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="内容类型">
           <enum-select v-model="query.contentKind" field="contentKind" clearable style="width: 140px" />
         </el-form-item>
@@ -139,6 +154,12 @@
         </el-col>
       </template>
       <template #columns>
+        <el-table-column label="题元待办" min-width="170">
+          <template #default="{ row }">
+            <div v-for="issue in questionIssueLabels(row.relationshipReview)" :key="issue">{{ issue }}</div>
+            <span v-if="!questionIssueLabels(row.relationshipReview).length">—</span>
+          </template>
+        </el-table-column>
         <el-table-column label="匹配依据" min-width="190"><template #default="{ row }"><div v-for="reason in row.matchReasons || []" :key="reason">{{ reason }}</div><span v-if="!row.matchReasons?.length">按当前查询范围展示</span></template></el-table-column>
         <el-table-column label="内容类型" width="110">
           <template #default="{ row }"><classification-tag field="contentKind" :value="row.contentKind" /></template>
@@ -223,6 +244,8 @@ import QuestionApprovalBatch from '../components/QuestionApprovalBatch.vue'
 import { checkPermi } from '@/utils/permission'
 import { createRequestGeneration } from '@/utils/request-generation'
 import { label } from '../components/labels'
+import { questionIssues, questionIssueLabels } from '../components/relationship-review'
+import { relationId } from '../components/question-teaching-metadata'
 import { exportQuestions, getRecord } from '@/api/knowledge'
 import { ElMessage } from 'element-plus'
 const listRef = ref(),
@@ -233,7 +256,13 @@ const listRef = ref(),
   exporting = ref(false)
 const route = useRoute()
 const importRequests = createRequestGeneration()
-watch(() => route.path, importRequests.invalidate)
+watch(() => route.path, path => {
+  importRequests.invalidate()
+  if (path !== '/knowledge/question') {
+    detailRef.value?.close()
+    importRef.value?.close()
+  }
+})
 onBeforeUnmount(importRequests.invalidate)
 const canMaintain = computed(() => checkPermi(['knowledge:question:query']))
 const view = ref(canMaintain.value ? 'MAINTENANCE' : 'NORMAL')
@@ -256,11 +285,25 @@ watch(() => [route.path, route.query.kpId, route.query.outlineId, route.query.ou
   if (route.path === '/knowledge/question' && route.query.view === 'maintenance' && canMaintain.value) view.value = 'MAINTENANCE'
   syncScope()
 })
-function openRouteQuestion() {
-  if (route.path === '/knowledge/question' && typeof route.query.questionId === 'string' && /^[1-9]\d*$/.test(route.query.questionId)) detailRef.value?.show({ id: route.query.questionId })
+function openRouteDetail() {
+  if (route.path !== '/knowledge/question') return
+  const batchId = typeof route.query.importBatchId === 'string' && relationId(route.query.importBatchId)
+  if (batchId) {
+    detailRef.value?.close()
+    if (checkPermi(['knowledge:import:query'])) importRef.value?.showBatch(batchId, route.query.importItemKey)
+    return
+  }
+  const questionId = typeof route.query.questionId === 'string' && relationId(route.query.questionId)
+  if (questionId) {
+    importRef.value?.close()
+    detailRef.value?.show({ id: questionId })
+  } else if (detailRef.value) {
+    detailRef.value.close()
+    importRef.value?.close()
+  }
 }
-watch(() => [route.path, route.query.questionId], openRouteQuestion)
-onMounted(openRouteQuestion)
+watch(() => [route.path, route.query.questionId, route.query.importBatchId, route.query.importItemKey], openRouteDetail)
+onMounted(openRouteDetail)
 async function openImport(intent, row) {
   const ticket = importRequests.start()
   const current = (await getRecord('question', row.id)).data

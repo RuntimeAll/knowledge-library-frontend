@@ -9,6 +9,11 @@
       @detail="detail"
     >
       <template #filters="{ query }">
+        <el-form-item label="章节待办">
+          <el-select v-model="query.chapterIssue" clearable placeholder="全部章节状态" style="width: 170px">
+            <el-option v-for="(name, issue) in chapterIssues" :key="issue" :label="name" :value="issue" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="学科">
           <enum-select v-model="query.subject" field="subject" clearable style="width: 140px" />
         </el-form-item>
@@ -33,6 +38,12 @@
         </el-form-item>
       </template>
       <template #columns>
+        <el-table-column label="章节待办" min-width="168">
+          <template #default="{ row }">
+            <div v-for="issue in chapterIssueLabels(row.chapterReview)" :key="issue">{{ issue }}</div>
+            <span v-if="!chapterIssueLabels(row.chapterReview).length">—</span>
+          </template>
+        </el-table-column>
         <el-table-column label="学科" width="100">
           <template #default="{ row }"><classification-tag field="subject" :value="row.subject" /></template>
         </el-table-column>
@@ -54,15 +65,45 @@
     <el-dialog
       v-model="open"
       :title="`${readonly ? '查看' : form.id ? '编辑' : '新增'}考点`"
-      width="800px"
+      width="min(800px, calc(100vw - 20px))"
       append-to-body
       destroy-on-close
     >
+      <p v-if="form.id && chapterIssueLabels(form.chapterReview).length" class="kp-review-notice" role="status">
+        {{ chapterIssueLabels(form.chapterReview).join('、') }}
+      </p>
+      <ul v-if="form.chapterReview?.issues?.length" class="chapter-issues">
+        <li v-for="(issue, index) in form.chapterReview.issues"
+          :key="[issue.code, issue.outlineId, issue.nodeId, index].join(':')">
+          <span>{{ chapterIssueLabel(issue.code) }}</span>
+          <router-link v-if="canBrowseOutline && relationId(issue.outlineId)"
+            :to="{ path: '/knowledge/outline', query: { outlineId: issue.outlineId, nodeId: issue.nodeId || undefined } }">
+            {{ issue.nodeId ? '核对章节 #' + issue.nodeId : '核对教材 #' + issue.outlineId }}
+          </router-link>
+        </li>
+      </ul>
+      <dl v-if="readonly" class="kp-readonly">
+        <dt>正式名称</dt><dd>{{ form.name }}</dd>
+        <dt>定义</dt><dd>{{ form.description || '未记录定义' }}</dd>
+        <dt>学科</dt><dd><classification-tag field="subject" :value="form.subject" unknown-label="学科待核" /></dd>
+        <dt>父考点</dt>
+        <dd v-if="parentIds(form.parentId).length"><relation-names type="kp" :ids="parentIds(form.parentId)" detail /></dd>
+        <dd v-else>顶级考点</dd>
+        <dt>当前层级</dt><dd>{{ depthLabel(form.depth) }}<template v-if="form.rootName"> · {{ form.rootName }}</template></dd>
+        <dt>教材与章节</dt>
+        <dd>
+          <outline-bindings v-if="form.outlineBindings?.length" :bindings="form.outlineBindings" />
+          <relation-names v-else-if="form.outlineIds.length" type="outline" :ids="form.outlineIds" detail />
+          <span v-else>尚未挂载教材大纲</span>
+        </dd>
+        <template v-if="form.remark"><dt>备注</dt><dd>{{ form.remark }}</dd></template>
+      </dl>
       <el-form
+        v-else
         ref="formRef"
         :model="form"
         label-width="100px"
-        :disabled="readonly || saving"
+        :disabled="saving"
         :rules="rules"
       >
         <el-form-item label="正式名称" prop="name">
@@ -80,35 +121,28 @@
           <enum-select v-model="form.subject" field="subject" />
         </el-form-item>
         <el-form-item label="父考点">
-          <record-picker v-if="!readonly" :model-value="parentIds(form.parentId)" type="kp" :multiple="false"
+          <record-picker :model-value="parentIds(form.parentId)" type="kp" :multiple="false"
             :exclude-ids="form.id ? [form.id] : []" :filters="{ subject: form.subject || undefined }"
             @update:model-value="form.parentId = $event[0] || 0" />
-          <relation-names v-else-if="parentIds(form.parentId).length" type="kp" :ids="parentIds(form.parentId)" />
-          <span v-else>顶级考点</span>
-          <div v-if="!readonly" class="form-hint">不选父考点即为顶级。每个考点只能有一个父考点，层级由系统计算。</div>
+          <div class="form-hint">不选父考点即为顶级。每个考点只能有一个父考点，层级由系统计算。</div>
         </el-form-item>
         <el-form-item v-if="form.id" label="当前层级">
           <span>{{ depthLabel(form.depth) }} · 所属顶级考点：{{ form.rootName || '—' }}</span>
-          <div v-if="!readonly" class="form-hint">这里显示已保存的层级；修改父考点后，保存时同步更新。</div>
+          <div class="form-hint">这里显示已保存的层级；修改父考点后，保存时同步更新。</div>
         </el-form-item>
-        <el-form-item v-if="readonly" label="教材与章节">
-          <outline-bindings v-if="form.outlineBindings?.length" :bindings="form.outlineBindings" />
-          <relation-names v-else-if="form.outlineIds.length" type="outline" :ids="form.outlineIds" />
-          <span v-else>尚未挂载教材大纲</span>
-        </el-form-item>
-        <el-form-item v-else label="教材大纲" prop="outlineIds">
+        <el-form-item label="教材大纲" prop="outlineIds">
           <record-picker v-model="form.outlineIds" type="outline"
             :filters="{ catalogKind: 'TEXTBOOK', subject: form.subject || undefined }" />
           <div class="form-hint">至少挂载一份同学科教材。缺章节时可先挂分册，再到大纲目录补挂章节。</div>
         </el-form-item>
-        <el-form-item v-if="!readonly && form.outlineBindings?.length" label="章节位置">
+        <el-form-item v-if="form.outlineBindings?.length" label="章节位置">
           <outline-bindings :bindings="form.outlineBindings" />
         </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="form.remark" type="textarea" />
         </el-form-item>
       </el-form>
-      <el-alert
+      <el-alert v-if="!readonly"
         title="嵌套考点是直接子级；组合只表达知识联系，不改变层级。不能关联自身、形成循环，或为一个子考点设置多个父级。"
         type="info"
         :closable="false"
@@ -123,7 +157,7 @@
             :exclude-ids="form.id ? [form.id] : []"
             :filters="{ subject: form.subject || undefined }"
           />
-          <relation-names v-else type="kp" :ids="form.nestedIds" />
+          <relation-names v-else type="kp" :ids="form.nestedIds" detail />
         </el-descriptions-item>
         <el-descriptions-item label="组合考点">
           <record-picker
@@ -133,10 +167,14 @@
             :exclude-ids="form.id ? [form.id] : []"
             :filters="{ subject: form.subject || undefined }"
           />
-          <relation-names v-else type="kp" :ids="form.componentIds" />
+          <relation-names v-else type="kp" :ids="form.componentIds" detail />
         </el-descriptions-item>
       </el-descriptions>
       <template #footer>
+        <el-button v-if="readonly && returnQuestionId" v-hasPermi="['knowledge:question:query']"
+          link type="primary" @click="returnToQuestion">返回原题</el-button>
+        <el-button v-if="readonly && form.id && chapterIssueLabels(form.chapterReview).length"
+          v-hasPermi="['knowledge:kp:edit']" link type="primary" @click="readonly = false">核对教材归属</el-button>
         <el-button v-if="readonly && form.id" v-hasPermi="['knowledge:question:list']" link type="primary" @click="browseQuestions">查看相关题目</el-button>
         <el-button
           v-if="!readonly"
@@ -163,6 +201,10 @@ import OutlineBindings from '../components/OutlineBindings.vue'
 import OutlineScopeFilter from '../components/OutlineScopeFilter.vue'
 import { getRecord, saveRecord } from '@/api/knowledge'
 import { ElMessage } from 'element-plus'
+import { createRequestGeneration } from '@/utils/request-generation'
+import { checkPermi } from '@/utils/permission'
+import { chapterIssues, chapterIssueLabel, chapterIssueLabels } from '../components/relationship-review'
+import { relationId } from '../components/question-teaching-metadata'
 
 defineOptions({ name: 'KnowledgeKp' })
 
@@ -178,6 +220,11 @@ const rules = {
   outlineIds: [{ type: 'array', required: true, min: 1, message: '请至少挂载一份教材大纲', trigger: 'change' }]
 }
 const route = useRoute(), router = useRouter()
+const returnQuestionId = computed(() => readonly.value && String(form.value.id) === route.query.kpId &&
+  typeof route.query.fromQuestionId === 'string' ? relationId(route.query.fromQuestionId) : undefined)
+const canBrowseOutline = computed(() => checkPermi(['knowledge:outline:query']) && checkPermi(['knowledge:outline:list']))
+const detailRequests = createRequestGeneration()
+onBeforeUnmount(detailRequests.invalidate)
 const routeScope = computed(() => {
   const outlineId = route.query.outlineId || undefined
   const outlineNodeId = route.query.outlineNodeId || undefined
@@ -208,17 +255,33 @@ function depthLabel(depth) {
 }
 function syncScope() {
   if (route.path !== '/knowledge/kp') {
+    detailRequests.invalidate()
     open.value = false
     return
   }
   listRef.value?.setFilters(routeScope.value)
 }
 watch(() => [route.path, route.query.outlineId, route.query.outlineNodeId, route.query.missingChapter], syncScope)
+function openRouteKp() {
+  if (route.path !== '/knowledge/kp' || typeof route.query.kpId !== 'string') return
+  const id = relationId(route.query.kpId)
+  if (id) detail({ id })
+}
+watch(() => [route.path, route.query.kpId], openRouteKp)
+onMounted(openRouteKp)
 async function edit(row, view = false) {
+  const ticket = detailRequests.start()
+  let data
+  try {
+    data = row?.id
+      ? (await getRecord('kp', row.id)).data
+      : { name: '', subject: '', parentId: 0, outlineIds: [], nestedIds: [], componentIds: [] }
+  } catch {
+    return
+  }
+  if (!detailRequests.current(ticket)) return
   readonly.value = view
-  form.value = row?.id
-    ? (await getRecord('kp', row.id)).data
-    : { name: '', subject: '', parentId: 0, outlineIds: [], nestedIds: [], componentIds: [] }
+  form.value = data
   if (String(form.value.parentId) === '0') form.value.parentId = 0
   form.value.outlineIds ||= []
   form.value.nestedIds ||= []
@@ -227,6 +290,9 @@ async function edit(row, view = false) {
 }
 function detail(row) {
   return edit(row, true)
+}
+function returnToQuestion() {
+  router.push({ path: '/knowledge/question', query: { questionId: returnQuestionId.value, view: 'maintenance' } })
 }
 function browseQuestions() {
   open.value = false
@@ -247,5 +313,16 @@ async function save() {
 }
 </script>
 <style scoped>
+.kp-readonly { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 14px; margin: 14px 0; font-size: 14px; line-height: 1.6; color: var(--el-text-color-primary); }
+.kp-readonly dt { font-weight: 600; }
+.kp-readonly dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.kp-readonly :deep(.binding-detail) { color: var(--el-text-color-regular); font-size: 14px; }
+.kp-review-notice { padding: 8px 12px; margin: 0; border-inline-start: 3px solid var(--el-color-warning); background: var(--el-fill-color-light); color: var(--el-text-color-primary); }
+.chapter-issues { display: grid; gap: 6px; padding-inline-start: 20px; overflow-wrap: anywhere; }
+.chapter-issues a { margin-inline-start: 8px; color: var(--el-color-primary-dark-2); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 460px) {
+  .kp-readonly { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .kp-readonly dd { margin-bottom: 6px; }
+}
 .form-hint { width: 100%; font-size: 12px; line-height: 1.6; color: #909399; margin-top: 4px; }
 </style>

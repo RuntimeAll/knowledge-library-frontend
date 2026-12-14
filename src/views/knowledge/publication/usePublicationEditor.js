@@ -6,7 +6,7 @@ import { checkPermi } from '@/utils/permission'
 import * as api from '@/api/knowledge/publication'
 import { approveGranularityException } from '@/api/knowledge/review'
 import { createRequestGeneration } from '@/utils/request-generation'
-import { blankPublication, editablePublication, operationKey, commandVersions, isUnsettled, commandIsUnsettled, pendingStorageKey, readPending, savePending, isCurrentPassedCheck } from './publicationState'
+import { blankPublication, editablePublication, operationKey, commandVersions, isUnsettled, commandIsUnsettled, pendingStorageKey, readPending, savePending, isCurrentPassedCheck, saleConfirmation } from './publicationState'
 import { publicationInput, validatePublication } from './publicationCommand'
 const commands = { create: (_, data) => api.createPublication(data), save: api.updatePublication, check: api.checkPublication, sale: api.sellPublication, retract: api.retractPublication, delete: api.deletePublication, restore: api.restorePublication, retry: api.retryPublicationShare,
   materialLink: api.createPublicationMaterialLink, revokeMaterialLink: api.revokePublicationMaterialLink,
@@ -19,6 +19,7 @@ export function usePublicationEditor() {
   const route = useRoute(), router = useRouter(), user = useUserStore()
   const id = computed(() => route.params.id || ''), storageKey = computed(() => pendingStorageKey(user.id || user.name, id.value))
   const detail = ref(null), form = ref(blankPublication()), loading = ref(false), busy = ref(false), editorBusy = ref(false), error = ref(''), pending = ref(null), checkResult = ref(null), operation = ref(null), lookupKey = ref('')
+  const saleOperation = ref(null)
   const materialLink = ref(null), materialLinkLoading = ref(false), materialLinkError = ref('')
   const requests = createRequestGeneration(), materialLinkRequests = createRequestGeneration()
   const canManageMaterialLink = computed(() => !!id.value && detail.value?.deliveryMode === 'PUBLIC_PAGE' && ['PREPARING', 'ON_SALE'].includes(detail.value?.status) && detail.value?.permissions?.canSale !== false && checkPermi(['knowledge:publication:sale']))
@@ -31,7 +32,7 @@ export function usePublicationEditor() {
     return !!permission && checkPermi([`knowledge:publication:${permission}`]) && (pending.value?.action !== 'exception' || checkPermi(['knowledge:question:granularityException']))
   })
   const canEdit = computed(() => !busy.value && !editorBusy.value && !pending.value && (!id.value ? checkPermi(['knowledge:publication:add']) : detail.value?.status === 'PREPARING' && detail.value?.permissions?.canEdit !== false && checkPermi(['knowledge:publication:edit']) && !isUnsettled(detail.value?.latestOperation?.action === 'SALE' ? detail.value.latestOperation : null)))
-  watch(() => [id.value, user.id, user.name], () => { requests.invalidate(); materialLinkRequests.invalidate(); materialLink.value = null; materialLinkError.value = ''; materialLinkLoading.value = false; checkGeneration++; busy.value = false; editorBusy.value = false; detail.value = null; form.value = blankPublication(); pending.value = readPending(sessionStorage, storageKey.value); checkResult.value = null; operation.value = null; load() }, { immediate: true })
+  watch(() => [id.value, user.id, user.name], () => { requests.invalidate(); materialLinkRequests.invalidate(); materialLink.value = null; materialLinkError.value = ''; materialLinkLoading.value = false; checkGeneration++; busy.value = false; editorBusy.value = false; detail.value = null; form.value = blankPublication(); pending.value = readPending(sessionStorage, storageKey.value); checkResult.value = null; operation.value = null; saleOperation.value = null; load() }, { immediate: true })
   onBeforeUnmount(() => { requests.invalidate(); materialLinkRequests.invalidate() })
   function setPending(value) { pending.value = value; savePending(sessionStorage, storageKey.value, value) }
   async function load() {
@@ -78,7 +79,10 @@ export function usePublicationEditor() {
         materialLinkLoading.value = false
         materialLinkError.value = ''
       }
-      else operation.value = data.generation || data.sale || (data.operationId ? data : operation.value)
+      else {
+        if (action === 'sale' && data.sale) saleOperation.value = data.sale
+        operation.value = data.generation || data.sale || (data.operationId ? data : operation.value)
+      }
       const newId = action === 'create' ? data.id || data.publication?.id : null
       if (action === 'create' && !newId) throw new Error('新增结果缺少资料编号，请按原请求查回')
       if (!commandIsUnsettled(action, data)) setPending(null)
@@ -103,11 +107,22 @@ export function usePublicationEditor() {
   }
   async function runCheck() { if (dirty.value) { error.value = '请先保存当前修改，再运行自检'; return } await submit('check', { operationKey: operationKey('check'), ...commandVersions(detail.value) }) }
   async function stateAction(action) {
-    if (pending.value) return
-    if (action === 'sale' && (dirty.value || !isCurrentPassedCheck(detail.value, checkResult.value))) { error.value = '请先保存修改并完成当前版本自检'; return }
+    if (busy.value || editorBusy.value || pending.value) return
+    const sale = action === 'sale', previous = detail.value, check = checkResult.value
+    if (sale && (dirty.value || !isCurrentPassedCheck(previous, check))) { error.value = '请先保存修改并完成当前版本自检'; return }
+    const identity = storageKey.value
     try {
-      const { value } = await ElMessageBox.prompt(action === 'sale' ? `请确认已核对本份资料完整题单、内容和关联依据。自检通过后，系统将完成题目批准并生成${detail.value?.deliveryMode === 'OSS_DOWNLOAD' ? 'OSS下载发布包' : '公开分享链接'}。` : '请填写处理原因；原件和共享题目会保留。', actionNames[action], { inputType: 'textarea', inputValue: `${actionNames[action]}：${detail.value.title}`, inputValidator: value => !!value?.trim() || '请填写原因', confirmButtonText: action === 'sale' ? '确认核对并发售' : '确认', cancelButtonText: '取消' })
-      await submit(action, { operationKey: operationKey(action), ...commandVersions(detail.value), reason: value.trim(), ...(action === 'sale' ? { checkId: checkResult.value.checkId } : {}) })
+      const { value } = await ElMessageBox.prompt(sale ? saleConfirmation(previous, check) : '请填写处理原因；原件和共享题目会保留。', actionNames[action], {
+        inputType: 'textarea',
+        inputValue: sale ? '' : `${actionNames[action]}：${previous.title}`,
+        inputPlaceholder: sale ? '填写本次核对依据' : '填写处理原因',
+        inputValidator: value => (value?.trim() && value.trim().length <= 1000) || '请填写 1–1000 字的说明',
+        confirmButtonText: sale ? '确认核对并发售' : '确认',
+        cancelButtonText: '取消'
+      })
+      if (storageKey.value !== identity || detail.value !== previous || busy.value || editorBusy.value || pending.value) return
+      if (sale && (dirty.value || check !== checkResult.value)) { error.value = '资料或自检结果已变化，请重新确认发售'; return }
+      await submit(action, { operationKey: operationKey(action), ...commandVersions(previous), reason: value.trim(), ...(sale ? { checkId: check.checkId } : {}) })
     } catch { /* user dismissed the action */ }
   }
   async function changeMaterialLink(action) {
@@ -166,5 +181,5 @@ export function usePublicationEditor() {
     } catch (failure) { if (failure instanceof Error) error.value = failure.message }
     finally { busy.value = false }
   }
-  return { id, detail, form, loading, busy, editorBusy, error, pending, checkResult, operation, lookupKey, canEdit, canRetryPending, dirty, materialLink, materialLinkLoading, materialLinkError, materialLinkBlocked, canManageMaterialLink, refreshMaterialLink, changeMaterialLink, load, save, runCheck, stateAction, retryPending, resumeOperation, showCheck, lookup, retryGeneration, reconcile, quantityException }
+  return { id, detail, form, loading, busy, editorBusy, error, pending, checkResult, operation, saleOperation, lookupKey, canEdit, canRetryPending, dirty, materialLink, materialLinkLoading, materialLinkError, materialLinkBlocked, canManageMaterialLink, refreshMaterialLink, changeMaterialLink, load, save, runCheck, stateAction, retryPending, resumeOperation, showCheck, lookup, retryGeneration, reconcile, quantityException }
 }

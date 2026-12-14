@@ -8,11 +8,11 @@
         <el-tag :type="detail?.status === 'ON_SALE' || expeditedSale ? 'success' : 'warning'">{{ expeditedSale ? '应急出售中' : publicationStates[detail?.status || 'PREPARING'] }}</el-tag>
         <el-button v-if="canEdit" type="primary" :loading="busy" @click="save">保存资料</el-button>
         <el-button v-if="id && detail?.status === 'PREPARING'" v-hasPermi="['knowledge:publication:check']" :disabled="busy || editorBusy || !!pending || dirty || detail?.permissions?.canCheck === false" @click="runCheck">逐题自检</el-button>
-        <el-button v-if="id && detail?.status === 'PREPARING'" v-hasPermi="['knowledge:publication:sale']" type="success" :disabled="busy || !!pending || dirty || detail?.permissions?.canSale === false || !isCurrentPassedCheck(detail, checkResult)" @click="stateAction('sale')">标为已发售</el-button>
+        <el-button v-if="id && detail?.status === 'PREPARING'" v-hasPermi="['knowledge:publication:sale']" type="success" :disabled="busy || editorBusy || !!pending || dirty || detail?.permissions?.canSale === false || !isCurrentPassedCheck(detail, checkResult)" @click="stateAction('sale')">标为已发售</el-button>
         <el-button v-if="detail?.status === 'ON_SALE'" v-hasPermi="['knowledge:publication:retract']" :disabled="busy || !!pending || detail?.permissions?.canRetract === false" @click="stateAction('retract')">撤回准备中</el-button>
         <el-button v-if="id && detail?.status !== 'DELETED'" v-hasPermi="['knowledge:publication:remove']" type="danger" plain :disabled="busy || !!pending || detail?.permissions?.canDelete === false" @click="stateAction('delete')">删除</el-button>
         <el-button v-if="detail?.status === 'DELETED'" v-hasPermi="['knowledge:publication:restore']" type="warning" :disabled="busy || !!pending || detail?.permissions?.canRestore === false" @click="stateAction('restore')">恢复准备中</el-button>
-        <el-button v-if="id" :disabled="busy" @click="load">重新读取</el-button>
+        <el-button v-if="id" :disabled="busy || editorBusy" @click="load">重新读取</el-button>
       </div>
       <el-alert v-if="id && dirty && canEdit" title="有未保存的修改，请先保存，再运行自检或发售。" type="warning" :closable="false" class="mt16" />
       <el-alert v-if="checkResult && String(checkResult.contentVersion) !== String(detail?.contentVersion)" title="以下自检来自历史版本，当前资料需重新自检后才能发售。" type="warning" :closable="false" class="mt16" />
@@ -29,7 +29,7 @@
         <el-tab-pane label="百度网盘文件对应" name="drive"><publication-drive v-model="form.baiduShares" :products="form.products" :focus-request="blockerFocus?.tab === 'drive' ? blockerFocus : null" :disabled="!canEdit" /></el-tab-pane>
         <el-tab-pane v-if="id" label="自检与操作结果" name="results">
           <el-form inline @submit.prevent="lookup"><el-form-item label="操作编号"><el-input v-model="lookupKey" style="width:360px" placeholder="查询确切的历史操作编号" /></el-form-item><el-form-item><el-button :disabled="busy" @click="lookup">查回结果</el-button></el-form-item></el-form>
-          <publication-results :delivery-mode="detail?.deliveryMode" :check-result="checkResult" :products="form.products" :operation="operation" @open-blocker="openBlocker" :busy="busy" :can-exception="!dirty && !pending && detail?.status === 'PREPARING' && checkPermi(['knowledge:question:granularityException']) && checkPermi(['knowledge:publication:check'])" :can-retry="detail?.permissions?.canRetryGenerate !== false && checkPermi(['knowledge:publication:shareRetry'])" :can-resume="!pending && checkPermi(['knowledge:publication:sale'])" @resume-operation="resumeOperation" :can-reconcile="detail?.permissions?.canReconcile && checkPermi(['knowledge:publication:sale'])" @refresh-check="showCheck()" @exception="quantityException" @retry-generation="retryGeneration" @reconcile="reconcile" />
+          <publication-results :delivery-mode="detail?.deliveryMode" :check-result="checkResult" :products="form.products" :operation="operation" :sale-operation="saleOperation" @open-blocker="openBlocker" :busy="busy" :can-exception="!dirty && !pending && detail?.status === 'PREPARING' && checkPermi(['knowledge:question:granularityException']) && checkPermi(['knowledge:publication:check'])" :can-retry="detail?.permissions?.canRetryGenerate !== false && checkPermi(['knowledge:publication:shareRetry'])" :can-resume="!pending && checkPermi(['knowledge:publication:sale'])" @resume-operation="resumeOperation" :can-reconcile="detail?.permissions?.canReconcile && checkPermi(['knowledge:publication:sale'])" @refresh-check="showCheck()" @exception="quantityException" @retry-generation="retryGeneration" @reconcile="reconcile" />
           <el-empty v-if="!checkResult && !operation" description="尚未运行自检或状态操作" />
         </el-tab-pane>
       </el-tabs>
@@ -51,7 +51,7 @@ import PublicationResults from './components/PublicationResults.vue'
 import PublicationDownloadActions from './components/PublicationDownloadActions.vue'
 import PublicationMaterialLink from './components/PublicationMaterialLink.vue'
 const router = useRouter(), activeTab = ref('materials'), blockerFocus = ref(null)
-const { id, detail, form, loading, busy, editorBusy, error, pending, checkResult, operation, lookupKey, canEdit, canRetryPending, dirty, materialLink, materialLinkLoading, materialLinkError, materialLinkBlocked, canManageMaterialLink, refreshMaterialLink, changeMaterialLink, load, save, runCheck, stateAction, retryPending, resumeOperation, showCheck, lookup, retryGeneration, reconcile, quantityException } = usePublicationEditor()
+const { id, detail, form, loading, busy, editorBusy, error, pending, checkResult, operation, saleOperation, lookupKey, canEdit, canRetryPending, dirty, materialLink, materialLinkLoading, materialLinkError, materialLinkBlocked, canManageMaterialLink, refreshMaterialLink, changeMaterialLink, load, save, runCheck, stateAction, retryPending, resumeOperation, showCheck, lookup, retryGeneration, reconcile, quantityException } = usePublicationEditor()
 const expeditedSale = computed(() => detail.value?.status === 'PREPARING' && materialLink.value?.active && materialLink.value.saleMode === 'EXPEDITED' && materialLink.value.saleStatus === 'ON_SALE')
 watch(checkResult, value => { if (value) activeTab.value = 'results' })
 watch(id, () => { blockerFocus.value = null })

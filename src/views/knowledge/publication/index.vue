@@ -10,7 +10,7 @@
     <el-table v-loading="loading" :data="rows" row-key="id" empty-text="暂无发布资料，制作完成后可在这里登记">
       <el-table-column label="资料名称" min-width="240"><template #default="{ row }"><el-button v-if="canQuery" link type="primary" @click="open(row)">{{ row.title }}</el-button><span v-else>{{ row.title }}</span></template></el-table-column>
       <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag :type="row.status === 'ON_SALE' ? 'success' : row.status === 'DELETED' ? 'info' : 'warning'">{{ publicationStates[row.status] || row.status }}</el-tag></template></el-table-column>
-      <el-table-column label="成品 / 图片 / 题目" width="180"><template #default="{ row }">{{ row.productCount || 0 }} / {{ row.imageCount || 0 }} / {{ row.questionCount || 0 }}</template></el-table-column>
+      <el-table-column label="成品 / 图片 / 关联题库题目" width="210"><template #default="{ row }">{{ row.productCount || 0 }} / {{ row.imageCount || 0 }} / {{ row.questionCount || 0 }}</template></el-table-column>
       <el-table-column label="取用状态" width="120"><template #default="{ row }">{{ shareStates[row.shareState] || '未生成' }}</template></el-table-column>
       <el-table-column label="更新时间" prop="updateTime" width="190" />
       <el-table-column label="操作" min-width="330"><template #default="{ row }"><el-button v-hasPermi="['knowledge:publication:query']" link type="primary" @click="open(row)">管理</el-button><publication-download-actions v-if="row.deliveryMode === 'OSS_DOWNLOAD'" :publication="row" /><el-button v-else-if="row.shareUrl" link type="success" @click="copyLink(row.shareUrl)">复制分享链接</el-button></template></el-table-column>

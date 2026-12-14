@@ -338,6 +338,7 @@ try {
   await page.getByRole('button', { name: '逐题自检', exact: true }).click()
   await page.getByText('原资料确实无答案，可正常发售', { exact: false }).waitFor()
   await page.getByRole('button', { name: '标为已发售', exact: true }).click()
+  await page.getByPlaceholder('填写本次核对依据').fill('逐页比对题单和原件，并确认发布图文及交付映射。')
   await page.getByRole('button', { name: '确认核对并发售', exact: true }).click()
   await page.getByRole('button', { name: '按原请求继续查回', exact: true }).click()
   await page.waitForFunction(() => ![...globalThis.document.querySelectorAll('button')].find(button => button.textContent.trim() === '按原请求继续查回')?.disabled)

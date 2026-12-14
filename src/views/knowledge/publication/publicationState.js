@@ -11,6 +11,9 @@ export function editablePublication(detail) {
   const source = detail.publication || detail
   const result = blankPublication()
   Object.keys(result).forEach(key => { if (source[key] !== undefined) result[key] = JSON.parse(JSON.stringify(source[key])) })
+  const productNames = new Map((detail.relationsSummary?.items || [])
+    .filter(item => item.objectType === 'PRODUCT').map(item => [String(item.objectId), item.name]))
+  for (const product of result.products) product.title ||= productNames.get(String(product.productId))
   result.postBody = withoutLegacyTopics(result.postBody)
   result.topicKeywords ||= []
   return result
@@ -40,6 +43,21 @@ export function savePending(storage, key, value) {
 }
 
 export function isCurrentPassedCheck(detail, check) { return check?.status === 'PASSED' && String(check.contentVersion) === String(detail?.contentVersion) }
+
+export function saleConfirmation(detail, check) {
+  const text = ['请确认已核对成品原件、发布图文和文件交付依据。']
+  if (check.questionCount > 0) {
+    text.push('请核对已关联题单。符合批准条件的关联草稿将在发售时批准，已有有效批准可复用。')
+  }
+  if (check.items?.some(item => item.publicationOnly === true)) {
+    text.push('本次仅随成品发售的题目仍为草稿。')
+  }
+  if (check.notices?.some(notice => notice.code === 'QUESTION_LIST_NOT_LINKED')) {
+    text.push('已核对 PDF 实际题位，题库关联待补。')
+  }
+  text.push(detail.deliveryMode === 'OSS_DOWNLOAD' ? '发售后生成 OSS 下载发布包。' : '发售后生成公开分享链接。')
+  return text.join('')
+}
 
 export function canDownloadPublication(record) {
   return !!record?.id && record.deliveryMode === 'OSS_DOWNLOAD' && record.status === 'ON_SALE' && record.shareState === 'READY'

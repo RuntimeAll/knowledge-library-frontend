@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 
-const base = 'http://127.0.0.1:5273'
-const server = process.argv.includes('--reuse-isolated') ? null : await createServer({ server: { host: '127.0.0.1', port: 5273, strictPort: true, open: false }, logLevel: 'error' })
+const port = Number(process.env.PUBLICATION_373_PORT || 5273)
+const base = `http://127.0.0.1:${port}`
+const server = process.argv.includes('--reuse-isolated') ? null : await createServer({ server: { host: '127.0.0.1', port, strictPort: true, open: false }, logLevel: 'error' })
 await server?.listen()
 let browser
 try {
@@ -45,7 +46,7 @@ try {
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(base + '/knowledge/publication/detail/373')
   await page.getByRole('tab', { name: '自检与操作结果' }).click()
-  await page.getByText('还没开始逐题检查。', { exact: false }).waitFor()
+  await page.getByText('请核实成品的题目范围，保存后重新自检。', { exact: false }).waitFor()
   await page.getByText('完整题单待核实 · 3 份成品', { exact: true }).waitFor()
   await page.getByText('网盘文件待核实 · 3 份成品', { exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: '标为已发售' }).isDisabled(), true)
@@ -68,7 +69,7 @@ try {
   await page.reload()
   await page.getByRole('tab', { name: '成品与完整题单' }).click()
   const teacher = page.locator('[data-product-id="1823"]')
-  await teacher.getByText('教师版 · 0 个题位', { exact: false }).click()
+  await teacher.getByText('教师版 · 题库题单待关联', { exact: false }).click()
   await teacher.getByRole('button', { name: '从同批成品带入题序' }).click()
   await page.getByRole('menuitem', { name: '学生版 · 1 个题位', exact: true }).click()
   await teacher.getByRole('button', { name: '样例计算' }).waitFor()

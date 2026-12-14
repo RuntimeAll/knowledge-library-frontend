@@ -4,6 +4,8 @@ const hasId = value => value != null && String(value).length > 0
 function canFill(product) {
   return hasId(product?.productId) && !isCourseware(product)
     && product.questionListStatus === 'UNKNOWN'
+    && (product.frozenQuestionCount == null || product.frozenQuestionCount === 0)
+    && product.expectedQuestionCount == null && product.evidenceAssetId == null
     && Array.isArray(product.questions) && product.questions.length === 0
 }
 

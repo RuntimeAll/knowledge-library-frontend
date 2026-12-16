@@ -8,7 +8,8 @@
       <div v-if="version" class="sample-actions">
         <el-button link @click="$emit('show-version', sample?.templateVersionId || version.id)">版本配置</el-button>
         <el-button v-if="job" link type="primary" @click="openJob(job)">查看生成任务</el-button>
-        <el-button v-if="job" link :aria-expanded="historyOpen" @click="toggleHistory">{{ historyOpen ? '收起生成记录' : '全部生成记录' }}</el-button>
+        <el-button v-if="experience.experienceType === 'LAYOUT' && canQueryRenders" link
+          @click="$emit('show-history', sample?.templateVersionId || version.id)">查看本版记录</el-button>
       </div>
     </div>
 
@@ -37,23 +38,6 @@
     </template>
     <p v-else class="preview-note">{{ emptyState }}</p>
 
-    <div v-if="historyOpen" class="sample-history">
-      <el-alert v-if="historyError" :title="historyError" type="warning" :closable="false">
-        <el-button link @click="loadHistory(historyPage)">重试</el-button>
-      </el-alert>
-      <el-table v-loading="historyLoading" :data="history" row-key="id" empty-text="本版本暂无生成记录">
-        <el-table-column label="任务编号" prop="id" width="110" />
-        <el-table-column label="生成时间" prop="createTime" min-width="140" />
-        <el-table-column label="操作" min-width="165">
-          <template #default="{ row }">
-            <el-button v-if="canPreviewRenders" link type="primary" @click="openJob(row, true)">预览 PDF</el-button>
-            <el-button link type="primary" @click="openJob(row)">查看任务</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-      <el-pagination v-if="historyTotal > historySize" layout="prev, pager, next" :current-page="historyPage"
-        :page-size="historySize" :total="historyTotal" @current-change="loadHistory" />
-    </div>
   </section>
 </template>
 
@@ -68,7 +52,7 @@ import FileInlinePreview from '../components/FileInlinePreview.vue'
 import { label } from '../components/labels'
 
 const props = defineProps({ experience: { type: Object, required: true }, version: Object, allowOtherVersion: Boolean })
-const emit = defineEmits(['select-job', 'show-version'])
+const emit = defineEmits(['select-job', 'show-version', 'show-history'])
 const user = useUserStore()
 const loading = ref(false)
 const error = ref('')
@@ -78,14 +62,6 @@ const selectedSampleKey = ref('')
 const sample = computed(() => sampleOptions.value.find(item => item.key === selectedSampleKey.value) || sampleOptions.value[0])
 const job = shallowRef(null)
 const requests = createRequestGeneration()
-const historyRequests = createRequestGeneration()
-const historyOpen = ref(false)
-const historyLoading = ref(false)
-const historyError = ref('')
-const history = shallowRef([])
-const historyPage = ref(1)
-const historyTotal = ref(0)
-const historySize = 10
 const canQueryRenders = computed(() => checkPermi(['knowledge:render:query']))
 const canPreviewRenders = computed(() => checkPermi(['knowledge:render:download']))
 const canReadArchive = computed(() => checkPermi(['knowledge:product:query']) && checkPermi(['knowledge:asset:download']))
@@ -192,7 +168,6 @@ async function sourceSamples(experienceId, versionId, allowOriginal) {
 async function load() {
   const ticket = requests.start()
   const version = props.version
-  resetHistory()
   sampleOptions.value = []
   selectedSampleKey.value = ''
   job.value = null
@@ -243,47 +218,6 @@ async function load() {
   }
 }
 
-function resetHistory() {
-  historyRequests.invalidate()
-  historyOpen.value = false
-  historyLoading.value = false
-  historyError.value = ''
-  history.value = []
-  historyPage.value = 1
-  historyTotal.value = 0
-}
-
-function toggleHistory() {
-  if (historyOpen.value) {
-    resetHistory()
-    return
-  }
-  historyOpen.value = true
-  loadHistory(1)
-}
-
-async function loadHistory(page) {
-  const versionId = props.version?.id
-  if (!versionId || !historyOpen.value || !canQueryRenders.value) return
-  const ticket = historyRequests.start()
-  historyPage.value = page
-  historyLoading.value = true
-  historyError.value = ''
-  try {
-    const { rows, total } = await renderRecords(String(versionId), page, historySize)
-    if (!historyRequests.current(ticket)) return
-    history.value = rows
-    historyTotal.value = Number(total || 0)
-  } catch {
-    if (historyRequests.current(ticket)) {
-      history.value = []
-      historyError.value = '本版本的生成记录读取失败，请重试。'
-    }
-  } finally {
-    if (historyRequests.current(ticket)) historyLoading.value = false
-  }
-}
-
 function openJob(row, preview = false) {
   const versionId = String(props.version?.id)
   if (!canQueryRenders.value || String(row.templateVersionId) !== versionId) return
@@ -295,10 +229,7 @@ watch(
   load,
   { immediate: true }
 )
-onBeforeUnmount(() => {
-  requests.invalidate()
-  historyRequests.invalidate()
-})
+onBeforeUnmount(requests.invalidate)
 </script>
 
 <style scoped>
@@ -311,6 +242,5 @@ onBeforeUnmount(() => {
 .sample-heading { margin: 12px 0; }
 .sample-actions { display: flex; flex-wrap: wrap; }
 .sample-options { margin-top: 12px; }
-.sample-history { margin-top: 12px; }
 .sample-heading strong { min-width: 0; overflow-wrap: anywhere; }
 </style>

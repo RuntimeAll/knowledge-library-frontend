@@ -34,6 +34,7 @@ const props = defineProps({
   clearable: { type: Boolean, default: false },
   includeValues: { type: Array, default: null },
   excludeValues: { type: Array, default: () => [] },
+  extraOptions: { type: Array, default: () => [] },
   allowCreate: { type: Boolean, default: false },
   placeholder: { type: String, default: '请选择' }
 })
@@ -41,6 +42,8 @@ watch(() => props.field, field => loadDictionary(field), { immediate: true })
 function refreshFailedOptions(visible) { if (visible && optionStates[props.field] === 'error') loadDictionary(props.field, true) }
 const options = computed(() => (optionLists[props.field] || [])
   .filter(item => (!props.includeValues || props.includeValues.includes(item.value))
-    && !props.excludeValues.includes(item.value)))
+    && !props.excludeValues.includes(item.value)
+    && !props.extraOptions.some(option => option.value === item.value))
+  .concat(props.extraOptions))
 defineEmits(['update:modelValue'])
 </script>

@@ -132,11 +132,22 @@
         </el-form-item>
         <el-form-item label="教材大纲" prop="outlineIds">
           <record-picker v-model="form.outlineIds" type="outline"
+            :disabled="!form.subject" :before-remove="confirmOutlineRemoval" :known-records="knownOutlines"
             :filters="{ catalogKind: 'TEXTBOOK', subject: form.subject || undefined }" />
-          <div class="form-hint">至少挂载一份同学科教材。缺章节时可先挂分册，再到大纲目录补挂章节。</div>
+          <div class="form-hint">选择同学科教材，再选择该大纲下的章节或小节。</div>
         </el-form-item>
-        <el-form-item v-if="form.outlineBindings?.length" label="章节位置">
-          <outline-bindings :bindings="form.outlineBindings" />
+        <el-form-item v-if="!readonly && form.outlineIds?.length" label="章节位置">
+          <div class="chapter-selectors">
+            <kp-chapter-select
+              v-for="outlineId in form.outlineIds"
+              :key="String(outlineId)"
+              :outline-id="outlineId"
+              :bindings="savedOutlineBindings.get(String(outlineId))"
+              :model-value="selectedChapters(outlineId)"
+              @update:model-value="chapterSelections.set(String(outlineId), $event)"
+            />
+          </div>
+          <div class="form-hint">可同时挂载多处。取消旧位置并选择新位置后，点击保存。分册暂缺章节时可先留空。</div>
         </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="form.remark" type="textarea" />
@@ -200,7 +211,9 @@ import EnumSelect from '../components/EnumSelect.vue'
 import OutlineBindings from '../components/OutlineBindings.vue'
 import OutlineScopeFilter from '../components/OutlineScopeFilter.vue'
 import { getRecord, saveRecord } from '@/api/knowledge'
-import { ElMessage } from 'element-plus'
+import KpChapterSelect from './KpChapterSelect.vue'
+import { buildChapterBindingPatch, chapterNodeIds, groupOutlineBindings } from './chapter-bindings'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { createRequestGeneration } from '@/utils/request-generation'
 import { checkPermi } from '@/utils/permission'
 import { chapterIssues, chapterIssueLabel, chapterIssueLabels } from '../components/relationship-review'
@@ -214,6 +227,11 @@ const listRef = ref(),
   readonly = ref(false),
   saving = ref(false),
   form = ref({})
+const chapterSelections = ref(new Map())
+const savedOutlineBindings = computed(() => groupOutlineBindings(form.value.outlineBindings))
+const knownOutlines = computed(() => Array.from(savedOutlineBindings.value, ([id, [binding]]) => ({
+  id, title: binding.outlineTitle
+})).filter(record => record.title))
 const rules = {
   name: [{ required: true, message: '请填写考点正式名称', trigger: 'blur' }],
   subject: [{ required: true, message: '请选择学科', trigger: 'change' }],
@@ -284,6 +302,7 @@ async function edit(row, view = false) {
   form.value = data
   if (String(form.value.parentId) === '0') form.value.parentId = 0
   form.value.outlineIds ||= []
+  chapterSelections.value = new Map()
   form.value.nestedIds ||= []
   form.value.componentIds ||= []
   open.value = true
@@ -298,12 +317,30 @@ function browseQuestions() {
   open.value = false
   router.push({ path: '/knowledge/question', query: { kpId: form.value.id, view: 'maintenance' } })
 }
+function selectedChapters(outlineId) {
+  const key = String(outlineId)
+  return chapterSelections.value.get(key) ?? chapterNodeIds(savedOutlineBindings.value.get(key))
+}
+async function confirmOutlineRemoval(outlineId) {
+  const key = String(outlineId)
+  if (!chapterNodeIds(savedOutlineBindings.value.get(key)).length && !selectedChapters(key).length) return true
+  return ElMessageBox.confirm('保存后将一并移除此大纲的章节位置。', '移除教材大纲', {
+    confirmButtonText: '移除',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(() => true, () => false)
+}
 async function save() {
-  if (!(await formRef.value.validate().catch(() => false))) return
+  if (saving.value) return
   saving.value = true
   try {
+    if (!(await formRef.value.validate().catch(() => false))) return
     const { id, rowVersion, name, description, subject, parentId, outlineIds, nestedIds, componentIds, remark } = form.value
-    await saveRecord('kp', { id, rowVersion, name, description, subject, parentId, outlineIds, nestedIds, componentIds, remark })
+    const chapterBindings = buildChapterBindingPatch(outlineIds, savedOutlineBindings.value, chapterSelections.value)
+    await saveRecord('kp', {
+      id, rowVersion, name, description, subject, parentId, outlineIds, nestedIds, componentIds, remark,
+      ...(chapterBindings.length ? { chapterBindings } : {})
+    })
     ElMessage.success('考点保存成功')
     open.value = false
     listRef.value.reload()
@@ -313,6 +350,7 @@ async function save() {
 }
 </script>
 <style scoped>
+.chapter-selectors { display: grid; gap: 12px; width: 100%; }
 .kp-readonly { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 14px; margin: 14px 0; font-size: 14px; line-height: 1.6; color: var(--el-text-color-primary); }
 .kp-readonly dt { font-weight: 600; }
 .kp-readonly dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }

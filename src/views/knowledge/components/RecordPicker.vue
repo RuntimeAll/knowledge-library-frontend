@@ -113,7 +113,8 @@ const props = defineProps({
   excludeIds: { type: Array, default: () => [] },
   filters: { type: Object, default: () => ({}) },
   knownRecords: { type: Array, default: () => [] },
-  disabled: Boolean
+  disabled: Boolean,
+  beforeRemove: Function
 })
 const parentForm = inject(formContextKey, undefined)
 const isDisabled = computed(() => props.disabled || parentForm?.disabled)
@@ -137,8 +138,8 @@ watch(
   () => [props.modelValue, props.knownRecords, props.type, user.id, user.name],
   async ([ids]) => {
     const ticket = ++generation
+    const known = new Map(props.knownRecords.map(item => [String(item.id), item]))
     if (props.type === 'question') {
-      const known = new Map(props.knownRecords.map(item => [String(item.id), item]))
       const missing = (ids || []).filter(id => !known.has(String(id)))
       try {
         const fetched = await getQuestionsByIds(missing)
@@ -152,7 +153,7 @@ watch(
     const items = await Promise.all(
       (ids || []).map(
         async (id) =>
-          selected.value.find((item) => String(item.id) === String(id)) ||
+          selected.value.find((item) => String(item.id) === String(id)) || known.get(String(id)) ||
           (await (['outline', 'kp'].includes(props.type) ? getReferenceRecord(props.type, id) : getRecord(props.type, id))
             .then((r) => r.data)
             .catch(() => ({ id, title: `编号 ${id}（无法读取）` })))
@@ -205,8 +206,8 @@ function choose(row) {
   publish()
   if (!props.multiple) open.value = false
 }
-function remove(id) {
-  if (isDisabled.value) return
+async function remove(id) {
+  if (isDisabled.value || (props.beforeRemove && !(await props.beforeRemove(id)))) return
   selected.value = selected.value.filter(
     (item) => String(item.id) !== String(id)
   )

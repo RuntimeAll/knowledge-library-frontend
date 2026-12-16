@@ -4,6 +4,11 @@ import { businessError } from '@/utils/business-error'
 
 const path = '/knowledge/product-library'
 const part = value => encodeURIComponent(String(value))
+export const removeProductFromLibrary = (productId, rowVersion) => request({
+  url: `/knowledge/product/${part(productId)}/from-library`,
+  method: 'delete',
+  params: { rowVersion }
+})
 export const getProductResourceTypes = () => request({ url: `${path}/options`, method: 'get' })
 export const listProductWorks = params => request({ url: `${path}/list`, method: 'get', params })
 export const getProductWork = id => request({ url: `${path}/${part(id)}`, method: 'get' })

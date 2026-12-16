@@ -53,7 +53,16 @@
       width="min(1000px, calc(100vw - 24px))"
       append-to-body
       destroy-on-close
+      :show-close="!deleting"
+      :close-on-press-escape="!deleting"
+      :close-on-click-modal="!deleting"
     >
+      <template #header="{ titleId, titleClass }">
+        <div class="file-detail-heading">
+          <span :id="titleId" :class="titleClass">{{ dialogTitle }}</span>
+          <product-delete-button v-if="open && readonly && form.id" :product="form" @busy="deleting = $event" @deleted="deletedFromDetail" />
+        </div>
+      </template>
       <source-files-preview v-if="open && readonly" :asset-ids="assetIds" heading="冻结原件预览" />
       <el-alert
         v-if="!readonly && !browseOnly"
@@ -136,7 +145,7 @@
         >
           另存新版本
         </el-button>
-        <el-button @click="open = false">关闭</el-button>
+        <el-button :disabled="deleting" @click="open = false">关闭</el-button>
       </template>
     </el-dialog>
     <el-dialog
@@ -191,6 +200,7 @@
 <script setup name="LegacyProductFiles">
 import ResourceList from '../components/ResourceList.vue'
 import ProductArchiveEvidence from './ProductArchiveEvidence.vue'
+import ProductDeleteButton from './ProductDeleteButton.vue'
 import RecordPicker from '../components/RecordPicker.vue'
 import AssetFiles from '../components/AssetFiles.vue'
 import SourceFilesPreview from '../source/SourceFilesPreview.vue'
@@ -214,13 +224,14 @@ import useUserStore from '@/store/modules/user'
 import { libraryCommand, pendingKey, readPending } from './libraryState'
 import { createRequestGeneration } from '@/utils/request-generation'
 const props = defineProps({ initialAction: { type: Object, default: null }, browseOnly: Boolean })
-const emit = defineEmits(['saved'])
+const emit = defineEmits(['saved', 'deleted'])
 const listRef = ref(),
   renderJobRef = ref(),
   generateRef = ref(),
   formRef = ref(),
   open = ref(false),
   readonly = ref(false),
+  deleting = ref(false),
   saving = ref(false),
   uploading = ref(false),
   contentsLoading = ref(false),
@@ -394,8 +405,13 @@ function closeVersionDialogs() {
   previousOpen.value = false
   versionsOpen.value = false
 }
-onMounted(async () => {
-  const action = props.initialAction
+function deletedFromDetail(id) {
+  deleting.value = false
+  open.value = false
+  listRef.value.reload()
+  emit('deleted', id)
+}
+watch(() => props.initialAction, async action => {
   try {
     if (action?.mode === 'create') await edit()
     if (action?.mode === 'detail') await detail(action.row)
@@ -404,12 +420,14 @@ onMounted(async () => {
       if (main) await edit(null, false, { ...action.work, mainProductId: main.productId })
     }
   } catch (failure) { ElMessage.error(failure.message || '文件信息读取失败，请重试') }
-})
+}, { immediate: true })
 function invalidateRequests() { saveRequests.invalidate(); editRequests.invalidate(); previousRequests.invalidate(); versionRequests.invalidate(); ++materialGeneration }
-watch(() => [user.id, user.token], () => { invalidateRequests(); saving.value = false; open.value = false; previousOpen.value = false; versionsOpen.value = false; archivePending.value = null })
+watch(() => [user.id, user.token], () => { invalidateRequests(); saving.value = false; deleting.value = false; open.value = false; previousOpen.value = false; versionsOpen.value = false; archivePending.value = null })
 onBeforeUnmount(invalidateRequests)
 </script>
 <style scoped>
+.file-detail-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-right: 30px; }
+.file-detail-heading button { margin-left: auto; }
 .parent-note{margin-left:10px;color:#909399;font-size:12px}
 .version-note {
   margin-top: 16px;

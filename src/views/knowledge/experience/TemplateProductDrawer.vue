@@ -12,6 +12,7 @@
         </el-form-item>
         <el-form-item>
           <el-button native-type="submit" type="primary" icon="Search">搜索</el-button>
+          <el-button :disabled="loading" icon="Refresh" @click="load">刷新</el-button>
         </el-form-item>
       </el-form>
       <el-button v-if="canManage" type="primary" plain icon="Plus" :disabled="saving" @click="editBinding()">绑定成品</el-button>
@@ -92,7 +93,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getAssetBlob, getRecord } from '@/api/knowledge'
@@ -318,7 +319,17 @@ watch(open, value => {
   previewOpen.value = false
 })
 watch(() => [user.id, user.token], () => { open.value = false; saving.value = false })
-onBeforeUnmount(() => { open.value = false; lists.invalidate(); lookups.invalidate(); previews.invalidate() })
+function refreshOnReturn() {
+  if (document.visibilityState === 'visible' && open.value && !editorOpen.value && !saving.value) load()
+}
+onMounted(() => document.addEventListener('visibilitychange', refreshOnReturn))
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', refreshOnReturn)
+  open.value = false
+  lists.invalidate()
+  lookups.invalidate()
+  previews.invalidate()
+})
 defineExpose({ show })
 </script>
 

@@ -92,7 +92,7 @@ async function changed() { await load(); emit('changed') }
 watch(open, value => { if (!value) generation.invalidate() })
 watch(() => [user.id, user.token], () => { generation.invalidate(); work.value = null; open.value = false })
 onBeforeUnmount(generation.invalidate)
-defineExpose({ show, reload: load })
+defineExpose({ show, reload: load, close: () => { open.value = false } })
 </script>
 <style scoped>
 .detail-body { min-height: 200px; }

@@ -4,7 +4,7 @@
       <el-radio-button value="work">主成品</el-radio-button>
       <el-radio-button value="archive">试迁与历史文件</el-radio-button>
     </el-radio-group>
-    <legacy-product-files v-if="browseMode === 'archive'" :key="archiveLink?.row.id || 'archive'" :initial-action="archiveLink" browse-only />
+    <legacy-product-files v-if="browseMode === 'archive'" :initial-action="archiveLink" browse-only @deleted="deletedFromArchive" />
     <template v-else>
       <el-form v-show="showSearch" inline :model="query" @submit.prevent="search">
         <el-form-item label="成品名称"><el-input v-model="query.title" clearable placeholder="请输入资料名称" @keyup.enter="search" /></el-form-item>
@@ -34,7 +34,7 @@
     <product-library-detail ref="detailRef" @changed="load" @metadata="showMetadata" @upload-answer="uploadAnswer" />
     <el-dialog v-if="legacyOpen" v-model="legacyOpen" title="文件归档与整理" width="96%" append-to-body destroy-on-close>
       <el-alert title="这里维护原始文件及待归属内容；成品库按主成品展示，配套答案归属后在对应题目下查看。" type="info" :closable="false" class="mb8" />
-      <legacy-product-files :initial-action="legacyAction" @saved="saved" />
+      <legacy-product-files :initial-action="legacyAction" @saved="saved" @deleted="deletedFromFiles" />
     </el-dialog>
   </div>
 </template>
@@ -50,7 +50,7 @@ import ProductLibraryDetail from './ProductLibraryDetail.vue'
 import LegacyProductFiles from './LegacyProductFiles.vue'
 import { fileRoles, roleLabel, libraryQuery, newLibraryQuery } from './libraryState'
 const query = reactive(newLibraryQuery()), rows = ref([]), total = ref(0), loading = ref(false), error = ref(''), showSearch = ref(true), detailRef = ref()
-const route = useRoute(), browseMode = ref('work'), archiveLink = ref(null)
+const route = useRoute(), router = useRouter(), browseMode = ref('work'), archiveLink = ref(null)
 const legacyOpen = ref(false), legacyAction = ref(null), generation = createRequestGeneration(), user = useUserStore()
 defineOptions({ name: 'KnowledgeProduct' })
 async function load() {
@@ -74,6 +74,19 @@ function openLegacy(action) { legacyAction.value = action; legacyOpen.value = tr
 function showMetadata(file) { openLegacy({ mode: 'detail', row: { id: file.productId } }) }
 function uploadAnswer(work) { openLegacy({ mode: 'answer', work }) }
 function saved() { load(); detailRef.value?.reload() }
+function deletedFromArchive(id) {
+  if (route.query.productId !== id) return
+  const query = { ...route.query }
+  delete query.productId
+  router.replace({ path: route.path, query, hash: route.hash })
+}
+function deletedFromFiles() {
+  if (legacyAction.value?.mode === 'detail') {
+    legacyOpen.value = false
+    detailRef.value?.close()
+  }
+  load()
+}
 let activated = false
 function openRouteProduct() {
   if (route.path !== '/knowledge/product') return

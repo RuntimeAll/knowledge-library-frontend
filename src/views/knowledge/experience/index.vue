@@ -9,9 +9,8 @@
           <el-form-item><el-button type="primary" icon="Search" @click="search">搜索</el-button><el-button icon="Refresh" @click="reset">重置</el-button></el-form-item>
         </el-form>
         <el-row :gutter="10" class="mb8"><el-col :span="1.5"><el-button v-hasPermi="['knowledge:experience:add']" type="primary" plain icon="Plus" @click="edit()">新增资料模板</el-button></el-col><el-col :span="1.5"><el-button v-hasPermi="['knowledge:render:add']" type="success" plain @click="generateRef.show()">选择模板生成</el-button></el-col><right-toolbar v-model:showSearch="showSearch" @queryTable="load" /></el-row>
-        <el-alert v-if="directoryError" :title="directoryError.message" type="error" show-icon class="mb8" @close="directoryError = null">
-          <el-button v-if="canReadProducts" link type="primary" @click="productDrawerRef?.show(directoryError.row)">查看关联成品</el-button>
-        </el-alert>
+        <template-delete-blocker-alert v-if="directoryError" :failure="directoryError" :can-read-products="canReadProducts"
+          @close="directoryError = null" @open-products="productDrawerRef?.show(directoryError.row)" />
         <el-table v-loading="loading" :data="rows" row-key="id" empty-text="暂无模板，请新增资料模板并发布模板版本">
           <el-table-column label="编号" prop="id" width="85" />
           <el-table-column label="模板名称" prop="name" min-width="180"><template #default="{ row }"><el-button link type="primary" @click="showVersions(row)">{{ row.name }}</el-button></template></el-table-column>
@@ -24,7 +23,7 @@
               <el-button v-if="canReadProducts" link type="primary" @click="productDrawerRef?.show(row)">关联成品</el-button>
               <el-button v-hasPermi="['knowledge:experience:query']" link type="primary" @click="showVersions(row)">版本与预览</el-button>
               <el-button v-hasPermi="['knowledge:experience:edit']" link type="primary" @click="edit(row)">编辑目录</el-button>
-              <el-button v-hasPermi="['knowledge:experience:remove']" link type="danger" :loading="directoryRemoving === row.id" :disabled="!!directoryRemoving && directoryRemoving !== row.id" @click="remove(row)">删除</el-button>
+              <el-button v-hasPermi="['knowledge:experience:remove']" link type="danger" :loading="directoryRemoving === row.id" :disabled="!!directoryRemoving" @click="remove(row)">删除</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -119,13 +118,14 @@
 <script setup>
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { checkPermi } from '@/utils/permission'
-import { listExperiences, getExperience, saveExperience, removeExperience, listExperienceVersions, getExperienceVersion, publishExperienceVersion, removeExperienceVersion, listRenderJobs } from '@/api/knowledge/experience'
+import { listExperiences, getExperience, saveExperience, getExperienceDeleteBlockers, removeExperience, listExperienceVersions, getExperienceVersion, publishExperienceVersion, removeExperienceVersion, listRenderJobs } from '@/api/knowledge/experience'
 import EnumSelect from '../components/EnumSelect.vue'
 import TemplateVersionEditor from '../components/TemplateVersionEditor.vue'
 import GenerateDialog from '../components/GenerateDialog.vue'
 import RenderJobDetail from '../components/RenderJobDetail.vue'
 import TemplateVersionArtifacts from './TemplateVersionArtifacts.vue'
 import TemplateProductDrawer from './TemplateProductDrawer.vue'
+import TemplateDeleteBlockerAlert from './TemplateDeleteBlockerAlert.vue'
 import { V2_TEMPLATE_SCHEMA } from './template-v2-drafts'
 import { label } from '../components/labels'
 
@@ -158,26 +158,59 @@ async function save() {
   try { await saveExperience(form.value); editOpen.value = false; ElMessage.success('资料模板已保存，请在版本管理中维护版本'); await load() }
   finally { saving.value = false }
 }
-async function remove(row) {
-  if (directoryRemoving.value) return
+async function inspectDeleteBlockers(id) {
   try {
-    await ElMessageBox.confirm('确认删除资料模板「' + row.name + '」？已有成品绑定或被任务引用的模板无法删除。', '删除确认', { type:'warning' })
-  } catch {
-    return
+    const { data } = await getExperienceDeleteBlockers(id)
+    if (String(data?.experienceId) === String(id) && typeof data?.blocked === 'boolean' && Array.isArray(data?.blockers)) {
+      return data
+    }
+    throw new Error('未能核对模板引用，请刷新后重试')
+  } catch (error) {
+    if (error.businessCode === 404 || error.response?.status === 404) return null
+    throw error
   }
+}
+function showDeleteBlockers(row, check) {
+  if (!check?.blocked) return false
+  directoryError.value = { message: `无法删除「${row.name}」`, blockers: check.blockers }
+  return true
+}
+async function remove(row) {
   if (directoryRemoving.value) return
   directoryRemoving.value = row.id
   directoryError.value = null
   try {
-    await removeExperience(row.id)
+    let check
+    try {
+      check = await inspectDeleteBlockers(row.id)
+    } catch {
+      directoryError.value = { message: `未能核对「${row.name}」的删除条件，请刷新后重试` }
+      return
+    }
+    if (showDeleteBlockers(row, check)) return
+    try {
+      await ElMessageBox.confirm('确认删除资料模板「' + row.name + '」？已有成品绑定或被任务引用的模板无法删除。', '删除确认', { type:'warning' })
+    } catch {
+      return
+    }
+    try {
+      await removeExperience(row.id)
+    } catch (error) {
+      if (error.businessCode === 409 || error.response?.status === 409) {
+        const latest = await inspectDeleteBlockers(row.id).catch(() => null)
+        if (showDeleteBlockers(row, latest)) return
+      }
+      const message = error.message || '模板删除结果暂未确认，请刷新核对'
+      const showProducts = /关联成品|绑定成品/.test(message)
+      directoryError.value = { row, message, showProducts }
+      return
+    }
     ElMessage.success('资料模板已删除')
     await load()
     if (!rows.value.length && query.pageNum > 1) {
       query.pageNum = Math.max(1, Math.ceil(total.value / query.pageSize))
       await load()
     }
-  } catch (err) {
-    directoryError.value = { row, message: err.message || '模板删除结果暂未确认，请刷新核对' }
   } finally {
     directoryRemoving.value = null
   }

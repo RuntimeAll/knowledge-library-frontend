@@ -33,10 +33,27 @@ const current = new Map([
 ])
 const templates = [
   { id: '39', name: '每日打卡', experienceType: 'SOURCE_TEMPLATE', status: 'ACTIVE' },
-  { id: '40', name: '空模板', experienceType: 'LAYOUT', status: 'ACTIVE' }
+  { id: '40', name: '空模板', experienceType: 'LAYOUT', status: 'ACTIVE' },
+  { id: '14', name: '整数思维练习·三栏留白', experienceType: 'LAYOUT', status: 'DISABLED' },
+  { id: '41', name: '检查后新绑定模板', experienceType: 'LAYOUT', status: 'ACTIVE' },
+  { id: '42', name: '阻断查询失败模板', experienceType: 'LAYOUT', status: 'ACTIVE' }
 ]
 const pageErrors = [], requests = [], writes = []
 let conflict = true
+let blockerRace = false
+const historicalBlockers = [
+  { type: 'RENDER_JOB', total: 2, references: [
+    { templateVersionId: '28', referenceId: '102' }, { templateVersionId: '28', referenceId: '108' }
+  ] },
+  { type: 'CLIENT_SUBMISSION', total: 2, references: [
+    { templateVersionId: '28', referenceId: '120' }, { templateVersionId: '28', referenceId: '126' }
+  ] }
+]
+const productBlockers = [
+  { type: 'MANUAL_BINDING', total: 1, references: [{ templateVersionId: null, referenceId: productId }] },
+  { type: 'ARCHIVE_PRODUCT', total: 6, references: ['2570', '2571', '2572', '2573', '2574']
+    .map(referenceId => ({ templateVersionId: '67', referenceId })) }
+]
 let permissions = ['*:*:*']
 page.on('pageerror', error => pageErrors.push(error.message))
 
@@ -58,8 +75,20 @@ await context.route('**/dev-api/**', async route => {
     return json(route, { code: 200, data: items })
   }
   if (path === '/knowledge/experiences') return json(route, { code: 200, rows: templates, total: templates.length })
+  if (path.endsWith('/delete-blockers')) {
+    const experienceId = path.split('/').at(-2)
+    if (experienceId === '39') return json(route, { code: 404, msg: '找不到预检接口' })
+    if (experienceId === '42') return json(route, { code: 503, msg: '服务暂不可用' })
+    const blockers = experienceId === '14' ? historicalBlockers
+      : experienceId === '41' && blockerRace ? productBlockers : []
+    return json(route, { code: 200, data: { experienceId, blocked: blockers.length > 0, blockers } })
+  }
   if (/^\/knowledge\/experiences\/\d+$/.test(path) && req.method() === 'DELETE') {
     if (path.endsWith('/39')) return json(route, { code: 409, msg: '模板存在关联成品，无法删除' })
+    if (path.endsWith('/41')) {
+      blockerRace = true
+      return json(route, { code: 409, msg: '模板仍有关联成品，请先核对绑定' })
+    }
     templates.splice(templates.findIndex(t => t.id === '40'), 1)
     return json(route, { code: 200 })
   }
@@ -193,15 +222,43 @@ try {
   await empty.getByRole('button', { name: '绑定成品', exact: true }).waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForFunction(() => {
-    const drawer = document.querySelector('[aria-label="空模板 · 关联成品"]')
+    const drawer = globalThis.document.querySelector('[aria-label="空模板 · 关联成品"]')
     const rect = drawer?.getBoundingClientRect()
-    return rect && rect.width > 200 && rect.left >= -1 && rect.right <= window.innerWidth + 1
+    return rect && rect.width > 200 && rect.left >= -1 && rect.right <= globalThis.window.innerWidth + 1
   })
   await page.setViewportSize({ width: 1440, height: 960 })
   await closeDrawer(empty)
   await rowWith(page, '空模板').getByRole('button', { name: '删除', exact: true }).click()
   await page.getByRole('dialog', { name: '删除确认', exact: true }).getByRole('button', { name: /确定|确认/ }).click()
   await rowWith(page, '空模板').waitFor({ state: 'hidden' })
+
+  await rowWith(page, '整数思维练习·三栏留白').getByRole('button', { name: '删除', exact: true }).click()
+  const blockerDetails = page.getByRole('list', { name: '模板删除阻断明细', exact: true })
+  await blockerDetails.getByText('生成任务（2 条）').waitFor()
+  await blockerDetails.getByText('制作提交（2 条）').waitFor()
+  await blockerDetails.getByText('生成任务 #102，模板版本编号 #28').waitFor()
+  await blockerDetails.getByText('制作提交 #126，模板版本编号 #28').waitFor()
+  assert.ok(!requests.some(r => r.method === 'DELETE' && r.path === '/knowledge/experiences/14'))
+  assert.equal(await page.getByRole('button', { name: '查看关联成品', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('dialog', { name: '删除确认', exact: true }).count(), 0)
+  if (process.env.TEMPLATE_UI_EVIDENCE) {
+    await page.getByRole('region', { name: '模板删除结果', exact: true })
+      .screenshot({ path: path.join(process.env.TEMPLATE_UI_EVIDENCE, 'template-delete-blockers-fixture.png') })
+  }
+
+  await rowWith(page, '检查后新绑定模板').getByRole('button', { name: '删除', exact: true }).click()
+  await page.getByRole('dialog', { name: '删除确认', exact: true }).getByRole('button', { name: /确定|确认/ }).click()
+  await blockerDetails.getByText('手工绑定成品（1 条）').waitFor()
+  await blockerDetails.getByText(`成品 #${productId}`, { exact: true }).waitFor()
+  await blockerDetails.getByText('归档成品（6 条）').waitFor()
+  await blockerDetails.getByText('已显示前 5 条。').waitFor()
+  assert.equal(requests.filter(r => r.method === 'GET' && r.path.endsWith('/41/delete-blockers')).length, 2)
+  assert.equal(requests.filter(r => r.method === 'DELETE' && r.path.endsWith('/41')).length, 1)
+
+  await rowWith(page, '阻断查询失败模板').getByRole('button', { name: '删除', exact: true }).click()
+  await page.getByText('未能核对「阻断查询失败模板」的删除条件，请刷新后重试').waitFor()
+  assert.ok(!requests.some(r => r.method === 'DELETE' && r.path === '/knowledge/experiences/42'))
+  assert.equal(await blockerDetails.count(), 0)
 
   permissions = ['knowledge:experience:query', 'knowledge:product:query']
   await page.reload()
@@ -211,7 +268,7 @@ try {
   assert.equal(await drawer.getByRole('button', { name: '解绑', exact: true }).count(), 0)
   assert.deepEqual(pageErrors, [])
   assert.ok(requests.filter(r => r.path === '/knowledge/experiences/39/products').every(r => Number(r.params.pageSize) <= 100))
-  console.log('模板关联浏览器通过: 列表分页、版本筛选、拒绝查询、预览、重新绑定、冲突、解绑、受保护/空模板删除、窄屏、只读权限')
+  console.log('模板关联浏览器通过: 列表分页、版本筛选、拒绝查询、预览、重新绑定、冲突、解绑、历史阻断与明细、删除竞争后刷新、查询失败、旧接口兼容、空模板删除、窄屏、只读权限')
 } catch (error) {
   console.error('recent fixture requests:', requests.slice(-12))
   console.error('page errors:', pageErrors)

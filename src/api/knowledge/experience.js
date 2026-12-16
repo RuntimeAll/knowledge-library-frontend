@@ -4,6 +4,7 @@ const api = (url, method = 'get', data, params) => request({ url: `/knowledge${u
 export const listExperiences = params => api('/experiences', 'get', undefined, params)
 export const getExperience = id => api(`/experiences/${id}`)
 export const saveExperience = data => api('/experiences', data.id ? 'put' : 'post', data)
+export const getExperienceDeleteBlockers = id => api(`/experiences/${id}/delete-blockers`)
 export const removeExperience = id => api(`/experiences/${id}`, 'delete')
 export const listExperienceVersions = (id, params) => api(`/experiences/${id}/versions`, 'get', undefined, params)
 export const getExperienceVersion = id => api(`/experience-versions/${id}`)

@@ -25,8 +25,9 @@
             <section v-for="(slot, index) in pageSlots" :key="slot.slotId" class="preview-slot">
               <h4 v-if="slot.section && slot.section !== pageSlots[index - 1]?.section">{{ slot.section }}</h4>
               <div class="preview-question">
-                <span class="preview-number">{{ slot.seq }}.</span>
+                <span class="preview-number">{{ slot.displayNumber ?? slot.seq }}.</span>
                 <html-preview v-if="questions[slot.questionId]?.stemHtml" :html="questions[slot.questionId].stemHtml"
+                  :align-subquestions="['CALCULATION', 'SOLVING'].includes(questions[slot.questionId].questionType)"
                   :layout-mode="questions[slot.questionId].layoutMode || 'PLAIN'"
                   :pagination-mode="questions[slot.questionId].paginationMode || 'FLOW'" adaptive />
                 <p v-else>题目 {{ slot.questionId }} 的正文暂不可读取。</p>
@@ -144,6 +145,7 @@ onBeforeUnmount(() => { fileRequests.invalidate(); questionRequests.invalidate()
 .preview-sheet { max-width: 780px; margin: 0 auto 12px; padding: clamp(12px, 3vw, 28px); border: 1px solid var(--el-border-color-light); border-radius: 8px; }
 .preview-sheet h3 { text-align: center; margin: 0 0 18px; overflow-wrap: anywhere; }
 .preview-slot h4 { margin: 14px 0 4px; }
+.preview-slot + .preview-slot { margin-top: 8px; }
 .preview-question { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 4px; align-items: baseline; }
 .preview-question > p { margin: 8px 0; color: var(--el-text-color-secondary); overflow-wrap: anywhere; }
 .preview-number, .preview-score { align-self: start; margin-top: 9px; }

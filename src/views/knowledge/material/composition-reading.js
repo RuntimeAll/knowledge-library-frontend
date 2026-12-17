@@ -36,7 +36,7 @@ export function compositionSlots(tree, slots, selectedNode) {
   return tree.flatMap(inside)
 }
 
-export function previewPositions(tree, slots) {
+export function previewPositions(tree, slots, continuousNumbering = false) {
   const headings = new Map()
   function visit(node, parents) {
     const path = node.level === 'ROOT' ? parents : [...parents, node.title]
@@ -44,5 +44,9 @@ export function previewPositions(tree, slots) {
     node.children.forEach(child => visit(child, path))
   }
   tree.forEach(node => visit(node, []))
-  return compositionSlots(tree, slots).map(slot => ({ ...slot, section: headings.get(slot.nodeId) || '' }))
+  return compositionSlots(tree, slots).map((slot, index) => ({
+    ...slot,
+    section: headings.get(slot.nodeId) || '',
+    displayNumber: continuousNumbering ? index + 1 : slot.seq
+  }))
 }

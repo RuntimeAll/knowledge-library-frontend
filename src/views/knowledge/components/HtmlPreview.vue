@@ -17,12 +17,13 @@ import katex from 'katex'
 import katexCss from 'katex/dist/katex.min.css?inline'
 import { getAssetBlob, knowledgeRequest } from '@/api/knowledge'
 import { inlinePreviewImage, isInlinePreviewImage, legacyPreviewImage } from './previewImage.js'
-import { questionLayoutCss, cleanPreviewAttributes } from './questionLayout'
+import { questionLayoutCss, cleanPreviewAttributes, alignPreviewSubquestions } from './questionLayout'
 const props = defineProps({
   html: { type: String, default: '' },
   answer: { type: Boolean, default: false },
   compact: { type: Boolean, default: false },
   adaptive: { type: Boolean, default: false },
+  alignSubquestions: { type: Boolean, default: false },
   fitImageOption: { type: Boolean, default: false },
   layoutMode: { type: String, default: 'PLAIN' },
   paginationMode: { type: String, default: 'FLOW' }
@@ -99,6 +100,7 @@ const documentHtml = computed(() => {
     .querySelectorAll('script,iframe,object,embed,form,meta,base,style,link,foreignObject,animate,animateTransform,set,video,audio,source,input,textarea,button,select')
     .forEach((node) => node.remove())
   cleanPreviewAttributes(container)
+  if (props.alignSubquestions) alignPreviewSubquestions(container)
   container.querySelectorAll('[data-latex]').forEach((node) => {
     katex.render(node.dataset.latex || '', node, {
       throwOnError: false,

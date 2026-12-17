@@ -92,7 +92,9 @@ const selectedSlots = computed(() => compositionSlots(tree.value, structure.valu
       .map(part => ({ partKey: part.partKey, score: displayIntegerScore(part.score) }))
       .filter(part => part.score !== null)
   })))
-const previewSlots = computed(() => previewPositions(tree.value, structure.value?.slots ?? []))
+const previewSlots = computed(() => previewPositions(
+  tree.value, structure.value?.slots ?? [], structure.value?.type === 'EXAM'
+))
 
 watch(open, visible => { if (!visible) requests.invalidate() })
 onBeforeUnmount(requests.invalidate)

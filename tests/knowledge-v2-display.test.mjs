@@ -142,8 +142,8 @@ test('组合不同题位保留同一道题，显示已知分项、零分和准�
   assert.deepEqual(getCompositionVersion('5001', 1), { url: '/knowledge/material/5001/versions/1', method: 'get' })
 })
 
-test('卷库沿真实树序汇总题位，并可按节点读取题位', async () => {
-  const { compositionTree, compositionSlots } = await server.ssrLoadModule('/src/views/knowledge/material/composition-reading.js')
+test('卷库沿真实树序汇总题位，试卷预览连续显示题号', async () => {
+  const { compositionTree, compositionSlots, previewPositions } = await server.ssrLoadModule('/src/views/knowledge/material/composition-reading.js')
   const tree = compositionTree([
     { nodeId: 'section-two', parentId: 'root', sortOrder: 3 },
     { nodeId: 'root', sortOrder: 1 },
@@ -156,6 +156,9 @@ test('卷库沿真实树序汇总题位，并可按节点读取题位', async ()
   ]
   assert.deepEqual(compositionSlots(tree, slots, '').map(slot => slot.slotId), ['slot-one', 'slot-two', 'slot-three'])
   assert.deepEqual(compositionSlots(tree, slots, 'root').map(slot => slot.slotId), ['slot-two'])
+  assert.deepEqual(previewPositions(tree, slots, true).map(slot => [slot.displayNumber, slot.seq]),
+    [[1, 1], [2, 2], [3, 1]])
+  assert.deepEqual(previewPositions(tree, slots).map(slot => slot.displayNumber), [1, 2, 1])
   const { listCompositions, listCompositionVersions } = await server.ssrLoadModule('/src/api/knowledge/material.js')
   const params = { pageNum: 2, pageSize: 10, title: '温州', status: 'DRAFT' }
   assert.deepEqual(listCompositions(params), { url: '/knowledge/material/compositions', method: 'get', params })

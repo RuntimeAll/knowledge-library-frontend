@@ -128,6 +128,10 @@ watch(viewport, (node, _previous, onCleanup) => {
   observer.observe(node)
   onCleanup(() => observer.disconnect())
 })
+const emit = defineEmits(['preview-state'])
+watch([busy, error, pageCount], () => {
+  emit('preview-state', error.value ? 'failed' : busy.value || !pageCount.value ? 'loading' : 'ready')
+}, { immediate: true })
 onBeforeUnmount(dispose)
 </script>
 

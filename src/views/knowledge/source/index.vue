@@ -1,5 +1,12 @@
 <template>
-  <div class="knowledge-page">
+  <div v-if="showLive" class="knowledge-page">
+    <intake-scope v-if="liveAllowed" />
+    <el-empty v-else description="当前账号无权查看此项" />
+  </div>
+  <div v-else class="knowledge-page">
+    <el-button v-if="liveAllowed" type="primary" plain style="margin: 16px 0 0 20px" @click="reviewRouter.push({path: reviewRoute.path, query: {intake:'1'}})">
+      按题位续做
+    </el-button>
     <resource-list ref="listRef" type="source" @add="edit()" @edit="edit" @detail="detail">
       <template #filters="{ query }">
         <catalog-filters :query="query" kind="source" />
@@ -84,6 +91,13 @@ import { getRecord, saveRecord, knowledgeRequest } from '@/api/knowledge'
 import { ElMessage } from 'element-plus'
 
 defineOptions({ name: 'KnowledgeSource' })
+import { defineAsyncComponent } from 'vue'
+import { checkPermi } from '@/utils/permission'
+const reviewRouter = useRouter()
+const reviewRoute = useRoute()
+const IntakeScope = defineAsyncComponent(() => import('../components/IntakeScope.vue'))
+const showLive = computed(() => reviewRoute.query.intake === '1')
+const liveAllowed = computed(() => ['material:query', 'question:query', 'source:list', 'source:query', 'asset:query'].every(x => checkPermi(['knowledge:' + x])))
 const listRef = ref(), formRef = ref(), open = ref(false), readonly = ref(false), saving = ref(false), uploading = ref(false), form = ref({})
 const sourceInfoOpened = ref(false)
 const verificationOpen = ref(false), verifying = ref(false), verification = ref({})

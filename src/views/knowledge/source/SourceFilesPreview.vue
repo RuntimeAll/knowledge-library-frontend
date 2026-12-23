@@ -29,7 +29,9 @@
       </p>
       <file-inline-preview
         v-else-if="canDownload"
-        :file-key="currentFile.assetId"
+        :key="currentFile.assetId"
+          @preview-state="fileState"
+          :file-key="currentFile.assetId"
         :file-name="currentFile.originalName"
         :content-type="currentFile.contentType"
         :load-blob="loadFile"
@@ -42,7 +44,7 @@
           :alt="currentFile.originalName"
           class="source-image"
           referrerpolicy="no-referrer"
-          @error="imageFailed"
+          @load="fileState('ready')" @error="imageFailed"
         />
         <p v-else class="file-note" role="status">
           {{ imageError ? '图片预览加载失败。' : '正在加载图片' }}
@@ -88,6 +90,15 @@ const imageUrl = ref('')
 const imageError = ref(false)
 const currentFile = computed(() => files.value.find(file => file.assetId === selectedId.value))
 const fileReady = computed(() => currentFile.value?.status === 'READY')
+
+const emit = defineEmits(['preview-state'])
+function fileState(state) {
+  emit('preview-state', state)
+}
+watch([loading, currentFile, imageError], () => {
+  if (loading.value) return fileState('loading')
+  fileState(imageError.value || !fileReady.value || !canPreview(currentFile.value) ? 'failed' : 'loading')
+}, { flush: 'sync' })
 
 function isImage(file) {
   return /^image\//i.test(file.contentType || '')

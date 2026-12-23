@@ -1,5 +1,12 @@
 <template>
-  <div class="knowledge-page">
+  <div v-if="showLive" class="knowledge-page">
+    <intake-scope v-if="liveAllowed" />
+    <el-empty v-else description="当前账号无权查看此项" />
+  </div>
+  <div v-else class="knowledge-page">
+    <el-button v-if="liveAllowed" type="primary" plain style="margin: 16px 0 0 20px" @click="router.push({path: route.path, query: {intake:'1'}})">
+      按题位续做
+    </el-button>
     <el-radio-group v-model="view" class="question-views" @change="syncScope">
       <el-radio-button v-if="canMaintain" value="MAINTENANCE">全部记录</el-radio-button>
       <el-radio-button value="NORMAL">已批准</el-radio-button>
@@ -255,7 +262,13 @@ const listRef = ref(),
   batchRef = ref(),
   exporting = ref(false)
 const route = useRoute()
+import { defineAsyncComponent } from 'vue'
+const router = useRouter()
+const IntakeScope = defineAsyncComponent(() => import('../components/IntakeScope.vue'))
+const showLive = computed(() => route.query.intake === '1')
+const liveAllowed = computed(() => ['material:query', 'question:query'].every(x => checkPermi(['knowledge:' + x])))
 const importRequests = createRequestGeneration()
+watch(showLive, importRequests.invalidate)
 watch(() => route.path, path => {
   importRequests.invalidate()
   if (path !== '/knowledge/question') {
@@ -286,6 +299,7 @@ watch(() => [route.path, route.query.kpId, route.query.outlineId, route.query.ou
   syncScope()
 })
 function openRouteDetail() {
+  if (showLive.value) return
   if (route.path !== '/knowledge/question') return
   const batchId = typeof route.query.importBatchId === 'string' && relationId(route.query.importBatchId)
   if (batchId) {

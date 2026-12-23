@@ -2,17 +2,17 @@
   <div class="inline-file-preview">
     <p v-if="!enabled" class="preview-note">当前账号无原件预览权限</p>
     <p v-else-if="!loadBlob" class="preview-note">没有可预览的文件</p>
-    <pdf-preview v-else-if="kind === 'pdf'" :key="fileKey" :load-blob="loadPdf" inline />
+    <pdf-preview v-else-if="kind === 'pdf'" :key="fileKey" :load-blob="loadPdf" inline @preview-state="emit('preview-state', $event)" />
     <div v-else v-loading="loading" class="preview-media">
       <el-alert v-if="error" :title="error" type="warning" show-icon :closable="false">
         <el-button link type="primary" @click="loadMedia">重试预览</el-button>
       </el-alert>
-      <img v-else-if="kind === 'image' && url" :src="url" :alt="fileName" class="preview-image"
+      <img v-else-if="kind === 'image' && url" :src="url" :alt="fileName" class="preview-image" @load="emit('preview-state', 'ready')"
         referrerpolicy="no-referrer" @error="error = '图片预览失败，请下载原件查看。'" />
-      <video v-else-if="kind === 'video' && url" :src="url" controls preload="metadata" class="preview-video"
+      <video v-else-if="kind === 'video' && url" :src="url" controls preload="metadata" class="preview-video" @loadedmetadata="emit('preview-state', 'ready')"
         @error="error = '视频预览失败，请下载原件查看。'" />
       <iframe v-else-if="kind === 'html' && html" :srcdoc="html" sandbox="" referrerpolicy="no-referrer"
-        :title="fileName || 'HTML 原件预览'" class="preview-html" />
+        :title="fileName || 'HTML 原件预览'" class="preview-html" @load="emit('preview-state', 'ready')" />
       <p v-else-if="!loading" class="preview-note">此格式可下载查看</p>
     </div>
   </div>
@@ -40,6 +40,11 @@ const kind = computed(() => {
   return ''
 })
 const url = ref(''), html = ref(''), loading = ref(false), error = ref('')
+const emit = defineEmits(['preview-state'])
+watch([loading, error, kind], () => {
+  if (error.value || !kind.value) emit('preview-state', 'failed')
+  else if (loading.value) emit('preview-state', 'loading')
+}, { immediate: true })
 let generation = 0
 
 async function loadFile() {

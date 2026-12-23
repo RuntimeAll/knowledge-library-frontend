@@ -29,6 +29,7 @@ const props = defineProps({
   paginationMode: { type: String, default: 'FLOW' }
 })
 const resolvedHtml = ref('')
+const emit = defineEmits(['preview-state'])
 const preview = ref(null)
 const previewHeight = ref(48)
 let generation = 0, observer
@@ -75,6 +76,8 @@ async function boundImageUrl(id) {
 
 watch(() => props.html, async html => {
   const ticket = ++generation
+  emit('preview-state', 'loading')
+  let failed = false
   resolvedHtml.value = ''
   const template = document.createElement('template')
   template.innerHTML = html || ''
@@ -85,11 +88,15 @@ watch(() => props.html, async html => {
     try {
       image.setAttribute('src', await requests.get(id))
     } catch {
+      failed = true
       image.removeAttribute('src')
       image.setAttribute('alt', '题图暂不可读取，请检查资产状态')
     }
   }))
-  if (ticket === generation) resolvedHtml.value = template.innerHTML
+  if (ticket === generation) {
+    resolvedHtml.value = template.innerHTML
+    emit('preview-state', failed ? 'failed' : 'ready')
+  }
 }, { immediate: true })
 const documentHtml = computed(() => {
   const template = document.createElement('template')

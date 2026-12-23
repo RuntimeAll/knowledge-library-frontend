@@ -29,3 +29,13 @@ export const submitComposition = data => request({
 export const deleteCompositionDraft = (id, expectedStructureVersion) => request({
   url: `/knowledge/material/compositions/${encodeURIComponent(id)}`, method: 'delete', params: { expectedStructureVersion }
 })
+
+// Current question content is verified separately from the position on an old exam.
+export const readQuestionScope = (id, version, params) => request({
+  url: `/knowledge/material/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}/question-scope`,
+  method: 'get', params
+})
+export const readPaperSource = (id, version) => request({
+  url: `/knowledge/material/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}/origin`,
+  method: 'get'
+})

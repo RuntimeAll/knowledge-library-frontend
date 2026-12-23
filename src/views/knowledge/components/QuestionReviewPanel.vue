@@ -1,5 +1,7 @@
 <template>
   <el-button v-hasPermi="['knowledge:question:query']" :loading="loading" :disabled="busy" @click="openReview()">检查</el-button>
+  <el-button v-if="revisionAllowed && !reviewOpen" type="primary" plain :disabled="busy" @click="revisionOpen = true">核对修订</el-button>
+  <question-revision v-if="revisionAllowed && revisionOpen" :question="question" @close="revisionOpen = false" />
   <el-dialog v-model="reviewOpen" title="题目检查" width="min(640px, calc(100vw - 32px))" append-to-body>
     <el-alert v-if="error && !dialogOpen" :title="error" type="error" :closable="false" class="mb8" />
     <el-alert v-if="stale" title="题目版本已变化，请重新读取题目后再检查。" type="warning" :closable="false" class="mb8" />
@@ -10,6 +12,7 @@
     </el-alert>
     <el-alert v-if="lastReceipt?.affectedQuestionIds?.length" :title="'此次操作已将受影响派生题退回草稿：' + lastReceipt.affectedQuestionIds.join('、')" type="warning" :closable="false" class="mb8" />
     <review-checks v-if="!stale" :checks="issues" />
+    <el-button v-if="revisionAllowed && reviewOpen" plain type="primary" :disabled="busy" @click="revisionOpen = true">核对修订</el-button>
     <div v-if="maintenance && availableActions.length" class="review-toolbar">
       <el-button
         v-for="name in availableActions"
@@ -47,7 +50,7 @@
   </el-dialog>
 </template>
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import useUserStore from '@/store/modules/user'
 import { checkPermi } from '@/utils/permission'
@@ -56,6 +59,9 @@ import { getQuestionReadiness, approveQuestion, returnQuestionToDraft, softDelet
 import { actionPayload, approvalSnapshot, knownReviewRejection, pendingReviewKey, readPendingReview, reviewActions } from './reviewState'
 import ReviewChecks from './ReviewChecks.vue'
 
+const QuestionRevision = defineAsyncComponent(() => import('../question/revision/QuestionRevision.vue'))
+const revisionOpen = ref(false)
+const revisionAllowed = computed(() => checkPermi(['knowledge:question:query']))
 const props = defineProps({
   question: { type: Object, required: true },
   autoCheck: { type: Boolean, default: false }
@@ -92,6 +98,7 @@ const unavailableApproval = computed(() => readiness.value.questionId && !stale.
 const requests = createRequestGeneration()
 const operations = { approve: approveQuestion, draft: returnQuestionToDraft, delete: softDeleteQuestion, restore: restoreQuestion }
 watch(() => [props.question.id, props.question.rowVersion, user.id, user.name, props.autoCheck], (current, previous) => {
+  revisionOpen.value = false
   const changedQuestion = !previous || current[0] !== previous[0] || current[2] !== previous[2] || current[3] !== previous[3]
   if (changedQuestion) {
     reviewOpen.value = false

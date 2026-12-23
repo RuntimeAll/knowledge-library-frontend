@@ -1,9 +1,16 @@
 <template>
-  <div v-if="showLive" class="knowledge-page">
+  <div v-if="showSearch" class="knowledge-page">
+    <question-finder v-if="searchAllowed" :key="route.fullPath" />
+    <el-empty v-else description="当前账号无权查看此项" />
+  </div>
+  <div v-else-if="showLive" class="knowledge-page">
     <intake-scope v-if="liveAllowed" />
     <el-empty v-else description="当前账号无权查看此项" />
   </div>
   <div v-else class="knowledge-page">
+    <el-button v-if="searchAllowed" type="primary" plain style="margin: 16px 0 0 20px" @click="openSearch">
+      口语找题
+    </el-button>
     <el-button v-if="liveAllowed" type="primary" plain style="margin: 16px 0 0 20px" @click="router.push({path: route.path, query: {intake:'1'}})">
       按题位续做
     </el-button>
@@ -264,11 +271,21 @@ const listRef = ref(),
 const route = useRoute()
 import { defineAsyncComponent } from 'vue'
 const router = useRouter()
+const QuestionFinder = defineAsyncComponent(() => import('./finder/QuestionFinder.vue'))
+const showSearch = computed(() => route.query.find === '1')
+const searchAllowed = computed(() => ['list', 'query'].every(op => checkPermi(['knowledge:question:' + op])))
+function openSearch() {
+  const query = { find: '1' }
+  for (const name of ['kpId', 'outlineId', 'outlineNodeId', 'view']) {
+    if (route.query[name] != null) query[name] = route.query[name]
+  }
+  router.push({ path: route.path, query })
+}
 const IntakeScope = defineAsyncComponent(() => import('../components/IntakeScope.vue'))
 const showLive = computed(() => route.query.intake === '1')
 const liveAllowed = computed(() => ['material:query', 'question:query'].every(x => checkPermi(['knowledge:' + x])))
 const importRequests = createRequestGeneration()
-watch(showLive, importRequests.invalidate)
+watch([showLive, showSearch], importRequests.invalidate)
 watch(() => route.path, path => {
   importRequests.invalidate()
   if (path !== '/knowledge/question') {
@@ -299,7 +316,7 @@ watch(() => [route.path, route.query.kpId, route.query.outlineId, route.query.ou
   syncScope()
 })
 function openRouteDetail() {
-  if (showLive.value) return
+  if (showLive.value || showSearch.value) return
   if (route.path !== '/knowledge/question') return
   const batchId = typeof route.query.importBatchId === 'string' && relationId(route.query.importBatchId)
   if (batchId) {

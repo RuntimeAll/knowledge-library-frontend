@@ -12,6 +12,7 @@
         </div>
         <product-version-history v-if="historyOpen" :key="work.id" :work-id="work.id" @select="viewVersion" />
         <product-content-files
+          :version-id="version?.id"
           :key="version?.id"
           :work-id="work.id"
           :files="version?.files || []"

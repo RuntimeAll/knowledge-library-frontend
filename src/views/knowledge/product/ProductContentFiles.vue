@@ -35,6 +35,7 @@
           <el-button v-hasPermi="['knowledge:product:query']" link @click="$emit('metadata', selectedFile)">文件信息</el-button>
         </div>
       </div>
+      <product-delivery :key="'delivery-' + selectedFile.id" :work-id="workId" :version-id="versionId" :file="selectedFile" />
       <product-file-preview :key="selectedFile.id" :work-id="workId" :file="selectedFile" />
     </template>
     <p v-else class="empty-preview">本版本暂无文件。</p>
@@ -42,10 +43,11 @@
 </template>
 
 <script setup>
+import ProductDelivery from './delivery/ProductDelivery.vue'
 import ProductFilePreview from './ProductFilePreview.vue'
 import { fileGroups, fileKind, roleLabel } from './libraryState'
 
-const props = defineProps({ workId: { type: String, required: true }, files: { type: Array, default: () => [] } })
+const props = defineProps({ versionId: String, workId: { type: String, required: true }, files: { type: Array, default: () => [] } })
 defineEmits(['download', 'metadata'])
 const selectedId = ref(null)
 const hasPreview = file => file?.available && fileKind(file) !== 'download'

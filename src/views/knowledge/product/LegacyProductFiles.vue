@@ -63,6 +63,7 @@
           <product-delete-button v-if="open && readonly && form.id" :product="form" @busy="deleting = $event" @deleted="deletedFromDetail" />
         </div>
       </template>
+      <product-delivery v-if="open && readonly && form.id" :key="'product-' + form.id" :file="form" />
       <source-files-preview v-if="open && readonly" :asset-ids="assetIds" heading="冻结原件预览" />
       <el-alert
         v-if="!readonly && !browseOnly"
@@ -156,6 +157,7 @@
       destroy-on-close
     >
       <p>{{ previous.title }} · 第 {{ previous.versionNo || 1 }} 版</p>
+      <product-delivery v-if="previousOpen && previous?.id" :key="'prior-' + previous.id" :file="previous" />
       <source-files-preview v-if="previousOpen" :asset-ids="previous.assetId ? [previous.assetId] : []" heading="冻结原件预览" />
       <product-archive-evidence :snapshot-json="previous.snapshotJson" @navigate="closeVersionDialogs" />
       <el-descriptions :column="2" border class="mb8"><el-descriptions-item label="成品分类">{{ label('resourceType', previous.profile?.resourceType) }}</el-descriptions-item><el-descriptions-item label="使用角色">{{ label('audienceRole', previous.profile?.audienceRole) }}</el-descriptions-item></el-descriptions>
@@ -199,6 +201,7 @@
 </template>
 <script setup name="LegacyProductFiles">
 import ResourceList from '../components/ResourceList.vue'
+import ProductDelivery from './delivery/ProductDelivery.vue'
 import ProductArchiveEvidence from './ProductArchiveEvidence.vue'
 import ProductDeleteButton from './ProductDeleteButton.vue'
 import RecordPicker from '../components/RecordPicker.vue'

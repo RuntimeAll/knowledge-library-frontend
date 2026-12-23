@@ -4,6 +4,8 @@
       <el-alert v-if="error" :title="error" type="error" :closable="false" class="mb8">
         <el-button link type="primary" @click="readVersion()">重试</el-button>
       </el-alert>
+      <specialty-plan v-if="open && structure?.type === 'EXAM' && enableVersionList && canReadQuestion && !loading && !error"
+        :key="structure.compositionId + '/' + structure.structureVersion" :structure="structure" />
       <material-preview v-if="open && structure && showFilePreview" :material-id="String(structure.compositionId)"
         :structure-version="structure.structureVersion" :title="structure.title" :slots="previewSlots" />
       <component :is="showFilePreview ? 'details' : 'section'" v-if="structure" aria-label="组合结构">
@@ -62,12 +64,14 @@
 </template>
 
 <script setup>
+import { defineAsyncComponent } from 'vue'
 import { getCompositionVersion, listCompositionVersions } from '@/api/knowledge/material'
 import { createRequestGeneration } from '@/utils/request-generation'
 import { compositionStatuses, scoringModes } from '../compositions/labels.js'
 import { compositionTree, compositionSlots, displayIntegerScore, previewPositions, sectionDisplayTitle } from './composition-reading.js'
 import MaterialPreview from './MaterialPreview.vue'
 
+const SpecialtyPlan = defineAsyncComponent(() => import('../product/delivery/SpecialtyPlan.vue'))
 const props = defineProps({ enableVersionList: Boolean, canReadQuestion: Boolean, showFilePreview: Boolean })
 const open = ref(false)
 const structure = ref(null)

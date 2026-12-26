@@ -20,6 +20,9 @@ export const gaps = {
   ROSTER_MISSING:'未登记题单', OFFICIAL_ROSTER_NOT_FROZEN:'未正式冻结题单', REVISION_MISSING:'部分修订号未登记',
   QUESTION_FORBIDDEN:'无权查看题位', TEMPLATE_FORBIDDEN:'无权查看模板', MATERIAL_FORBIDDEN:'无权查看原卷',
   ASSET_FORBIDDEN:'无权查看原件信息', DOWNLOAD_FORBIDDEN:'无权取件', MANUAL_BINDING_ONLY:'模板仅管理关联',
+  QUESTION_UNBOUND:'部分题位待绑定', TEMPLATE_MISSING:'未登记模板', PAGES_MISSING:'部分页码未登记',
+  TEMPLATE_AMBIGUOUS:'模板关联待核', TEMPLATE_VERSION_MISSING:'模板版本未登记', FILE_UNAVAILABLE:'原件待核',
+  EVIDENCE_INVALID:'制作依据无效', SNAPSHOT_INVALID:'本版记录无效', SEPARATE_EXTERNAL_ROSTER:'另有外部题单',
   LAYOUT_UNKNOWN:'排印方式待核', SOURCE_SLOT_MISSING:'原题位未登记', PAGE_MISSING:'页码未登记'
 }
 export function filePin(file,workId,versionId) {
@@ -47,8 +50,24 @@ export function queryOf(pin,priorHash) {
   if (priorHash || pin.sha256) query.sha256=priorHash || pin.sha256
   return query
 }
+function ordinaryRows(rows,raw,missing) {
+  if (!rows.some(r=>r?.bindingStatus!=null || r?.clientKey!=null)) return
+  need(raw.status==='PARTIAL' && missing.includes('OFFICIAL_ROSTER_NOT_FROZEN') && hash(raw.rosterSha256)
+    && pos(raw.pageCount) && new Set(rows.map(r=>r?.slotKey)).size===rows.length,'外部题单或版次有冲突，请核对原件。')
+  for (const r of rows) {
+    need(r?.basis==='EXTERNAL_ROSTER' && str(r.slotKey) && str(r.clientKey) && !r.sourceSlot && !r.sourcePosition
+      && !r.partKey && !r.requiresPartKeys?.length,'题位标识或出处有冲突，请重读本版。')
+    if (r.bindingStatus==='UNBOUND') {
+      need(missing.includes('QUESTION_UNBOUND') && r.questionId==null && r.questionRowVersion==null
+        && r.contentRevisionId==null && r.contentHash==null,'未绑定题位含有题目依据，请核对原件。')
+    } else {
+      need(r.bindingStatus==='BOUND' && decimal(r.questionRowVersion,true) && hash(r.contentHash),
+        '题目行版或摘要不完整，请核对原件。')
+    }
+  }
+}
 function validRow(r,index) {
-  need(r?.seq===index+1 && decimal(r.questionId) && (r.questionRowVersion==null || decimal(r.questionRowVersion,true))
+  need(r?.seq===index+1 && (r.bindingStatus==='UNBOUND' || decimal(r.questionId)) && (r.questionRowVersion==null || decimal(r.questionRowVersion,true))
     && (r.contentRevisionId==null || decimal(r.contentRevisionId)) && (r.contentHash==null || hash(r.contentHash))
     && (!r.sourceSlot || (decimal(r.sourceSlot.materialId) && pos(r.sourceSlot.structureVersion) && str(r.sourceSlot.slotId)))
     && (!r.partKey || part(r.partKey)) && [r.sourcePosition,r.page,r.answerPage].every(n=>n==null || pos(n))
@@ -72,6 +91,7 @@ export function receiptOf(raw,pin) {
   const blocked=missing.includes('QUESTION_FORBIDDEN')
   const rows=blocked ? [] : items
   need(!(raw.status==='UNRECORDED' && rows.length) && (raw.status!=='COMPLETE' || rows.length>0))
+  ordinaryRows(rows,raw,missing)
   rows.forEach((r,index)=>{
     validRow(r,index)
     if (raw.pageCount!=null) need(pos(raw.pageCount) && [r.page,r.answerPage].every(n=>!n || n<=raw.pageCount))

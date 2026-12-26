@@ -43,6 +43,10 @@ export function numberedParts(parts, key, required) {
   return parts.map((item,index) => ({ item, number:index + 1 }))
     .filter(({ item }) => item.key === key || required.includes(item.key))
 }
+export function mayReadDraft(q, username, edit) {
+  return q.status === 'DRAFT' && q.contentKind === 'EXERCISE' && text(username)
+    && q.createBy === username && edit === true
+}
 export function pinFor(q, ready, partKey, required) {
   const questionId = String(q.id), rowVersion = String(q.rowVersion), contentRevisionId = String(q.contentRevisionId)
   need(safe(q.id) && safe(q.rowVersion) && safe(q.contentRevisionId) && id(questionId) && id(contentRevisionId)

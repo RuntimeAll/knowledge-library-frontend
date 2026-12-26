@@ -53,7 +53,8 @@
             <p>优先只影响排序。逐项调整后重新找题。</p>
             <label v-for="c in reply.conditions" :key="c.key" class="rule">
               <span>{{ c.label }}<small>{{ c.origin }}</small></span>
-              <select :value="c.mode" :aria-label="'调整' + c.label" @change="change(c.key, $event.target.value)">
+              <small v-if="c.key === 'GRADE'">必须，修改请编辑原话中的年级</small>
+              <select v-else :value="c.mode" :aria-label="'调整' + c.label" @change="change(c.key, $event.target.value)">
                 <option value="must">必须</option><option value="exclude">排除</option>
                 <option value="prefer">优先</option><option value="off">不限</option>
               </select>

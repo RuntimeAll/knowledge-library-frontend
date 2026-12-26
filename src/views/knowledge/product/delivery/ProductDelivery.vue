@@ -10,7 +10,7 @@
       <div v-if="result" data-testid="delivery-receipt" class="body">
         <strong>成品 #{{ result.productId }} · 文件第 {{ result.versionNo }} 版 · 资产 #{{ result.assetId }}</strong>
         <p>{{ result.fileName || '文件名未提供' }} · {{ role }} · {{ status }}</p>
-        <p>{{ layout }} · {{ source }}</p>
+        <p v-if="!ordinary">{{ layout }} · {{ source }}</p>
         <p v-if="result.template?.experienceId && result.template.templateVersionId && can('experience:query')">
           模板 #{{ result.template.experienceId }} · 版本记录 #{{ result.template.templateVersionId }} · {{ templateKind }}
         </p>
@@ -19,7 +19,11 @@
           {{ result.status==='UNRECORDED' ? '未登记题单' : '没有可核对的题位' }}
         </p>
         <template v-if="result.items.length">
-          <h4>{{ result.items.length }} 道 · 按文件题序</h4>
+          <h4 v-if="ordinary">
+            共 {{ result.items.length }} 个题位 · 已绑定 {{ result.items.length - unbound }} · 待绑定 {{ unbound }}
+          </h4>
+          <h4 v-else>{{ result.items.length }} 道 · 按文件题序</h4>
+          <p v-if="ordinary">按文件题序显示制作时的关联。能否选用请核对题库当前版本与审核状态。</p>
           <article v-for="row in result.items" :key="row.seq" :data-original="row.sourcePosition" :data-seq="row.seq">
             <div><b>第 {{ row.seq }} 题</b><br>{{ row.basis==='FROZEN' ? '冻结题单' : '仅外部题单' }}</div>
             <div>
@@ -28,15 +32,21 @@
                 <br>{{ row.sourcePosition ? '原第 '+row.sourcePosition+' 题' : '原题号待核' }}
                 <details><summary>题位</summary>{{ row.sourceSlot.slotId }}</details>
               </template>
+              <template v-else-if="ordinary">
+                题位 {{ row.slotKey }}
+                <details><summary>录题标识</summary>{{ row.clientKey }}</details>
+              </template>
               <span v-else>原题位待核</span>
             </div>
-            <div>
+            <div v-if="row.bindingStatus==='UNBOUND'" class="warn">待绑定题号</div>
+            <div v-else>
               题 #{{ row.questionId }} · {{ row.partKey || '整题' }}
               <div v-if="row.requiresPartKeys?.length">前置 {{ row.requiresPartKeys.join('、') }}</div>
               <div>行版 {{ row.questionRowVersion ?? '待核' }} · {{ row.contentRevisionId ? '修订 '+row.contentRevisionId : '修订号未登记' }}</div>
+              <details v-if="ordinary"><summary>审核摘要</summary>{{ row.contentHash }}</details>
               <router-link v-if="locator(row)" :to="locator(row)" target="_blank" rel="noopener">核对当前题位</router-link>
             </div>
-            <div>题页 {{ row.page ?? '待核' }}<br>答案页 {{ row.answerPage ?? '待核' }}</div>
+            <div>题页 {{ row.page ?? '待核' }}<template v-if="!ordinary || row.answerPage"><br>答案页 {{ row.answerPage ?? '待核' }}</template></div>
           </article>
         </template>
         <p v-if="result.sha256" class="digest">SHA-256 {{ result.sha256 }}</p>
@@ -65,11 +75,13 @@ const route=useRoute(), user=useUserStore(), requests=createRequestGeneration()
 const result=ref(null), error=ref(''), expanded=ref(false), busy=ref(false), notice=ref('')
 const can=k=>checkPermi(['knowledge:'+k])
 const view=computed(()=>can('product:query'))
+const ordinary=computed(()=>Boolean(result.value.items[0]?.bindingStatus))
+const unbound=computed(()=>result.value.items.filter(row=>row.bindingStatus==='UNBOUND').length)
 const role=computed(()=>({ COMBINED:'合卷',STUDENT:'学生卷',INLINE_ANSWER:'解析卷',ANSWER_ONLY:'答案卷' })[result.value.audienceRole] || '文件角色待核')
 const status=computed(()=>result.value.catalogStatus==='DRAFT'?'草稿，未作为正式交付':result.value.catalogStatus || '状态待核')
 const layout=computed(()=>result.value.answerLayout==='RED_APPENDIX'?'另页红答':'答案位置待核')
 const source=computed(()=>({ SHOW:'有来源',HIDE:'无来源' })[result.value.sourceVisibility] || '来源显隐待核')
-const templateKind=computed(()=>({ EXTERNAL_ROSTER:'外部制作依据',MANUAL:'仅管理关联',FROZEN:'已冻结' })[result.value.template.binding] || '制作依据待核')
+const templateKind=computed(()=>({ EXTERNAL_ROSTER:'外部制作依据',MANUAL:'仅管理关联',FROZEN:'已冻结' })[result.value.template?.binding] || '制作依据待核')
 const alertText=computed(()=>[...new Set(result.value.gaps.map(k=>Object.hasOwn(gaps,k)?gaps[k]:'另有依据待核'))].join('、'))
 function locator(row) {
   if (!row.sourceSlot || !row.contentHash || row.questionRowVersion==null || (row.partKey && !row.contentRevisionId)

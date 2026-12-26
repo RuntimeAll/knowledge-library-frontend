@@ -39,6 +39,7 @@
 
       <section v-if="evidence && fresh" class="evidence" aria-label="本问证据">
         <h3>{{ part ? '第 ' + part + ' 问' : '整题' }} · 核验依据</h3>
+        <p v-if="draft" class="warning">本人草稿仅保存待核解答。题目正式可用后，解答仍需独立复核。</p>
         <p v-if="evidence.status === 'EMPTY'">本问暂无解答记录。</p>
         <p v-else-if="evidence.gaps.length || evidence.status === 'INCOMPLETE'" class="warning">
           {{ reasons(evidence.gaps) || '本次未查全，待核。' }}
@@ -51,7 +52,7 @@
             <p v-for="m in row.methods" :key="m.seq">{{ m.role === 'MAIN' ? '主法' : '辅助' }} · {{ m.name || '方法已失效' }} · 定义第 {{ m.definitionVersion }} 版 · 步骤 {{ m.stepRef }}</p>
             <p class="note">求解依据&emsp;{{ row.evidenceRef || '待核' }}</p>
             <p v-if="row.reviewRef" class="note">复核依据&emsp;{{ row.reviewRef }}</p>
-            <p :class="row.strictEligible ? 'confirmed' : 'warning'">{{ row.strictEligible ? '可按本问讲法匹配' : reasons(row.gaps) || '当前不可按讲法匹配' }}</p>
+            <p :class="!draft && row.strictEligible ? 'confirmed' : 'warning'">{{ !draft && row.strictEligible ? '可按本问讲法匹配' : reasons(row.gaps) || '当前不可按讲法匹配' }}</p>
             <button v-if="canReview(row) && activeReview !== row" :disabled="saving" @click="begin(row)">
               {{ row.reviewStatus === 'VERIFIED' ? '撤回复核' : '独立复核' }}
             </button>
@@ -131,7 +132,7 @@ import { createRequestGeneration } from '@/utils/request-generation'
 import { getRecord } from '@/api/knowledge'
 import { getQuestionReadiness } from '@/api/knowledge/review'
 import { getSolutions, getImpact, saveSolution, reviewSolution } from '@/api/knowledge/revision'
-import { categories, labels, impacts, failure, need, reasons, partsOf, numberedParts, pinFor, readSolutions, readImpact } from './contract'
+import { categories, labels, impacts, failure, need, reasons, partsOf, numberedParts, pinFor, mayReadDraft, readSolutions, readImpact } from './contract'
 import { allowedDecisions, reviewBody, verifyWrite, verifyAfter, outcomes } from './maintenance'
 import SolutionEditor from './SolutionEditor.vue'
 import QuestionV2Options from '../../components/QuestionV2Options.vue'
@@ -148,7 +149,7 @@ const error = ref(''), notice = ref(''), saving = ref(false), activeReview = ref
 const access = name => checkPermi(['knowledge:question:' + name])
 const requests = createRequestGeneration(), downstream = createRequestGeneration()
 const identity = () => [route.fullPath, user.id,user.name, user.permissions?.join(','), props.question.id,
-  props.question.rowVersion,props.question.contentRevisionId,props.question.contentHash,props.question.status]
+  props.question.rowVersion,props.question.contentRevisionId,props.question.contentHash,props.question.status,props.question.createBy]
 const initial = JSON.stringify(identity())
 const current = () => open.value && access('query') && JSON.stringify(identity()) === initial
 const available = computed(() => fresh.value && current() && !loading.value && !saving.value)
@@ -157,7 +158,8 @@ const questionText = computed(() => props.question.questionV2 && ({ ...props.que
   items: part.value ? [] : parts.value }))
 const scopedParts = computed(() => numberedParts(parts.value,part.value,required.value))
 const canEdit = computed(() => access('edit') && evidence.value?.canEdit && fresh.value)
-const canReview = row => access('approve') && fresh.value && allowedDecisions(row).length > 0
+const draft = computed(() => props.question.status === 'DRAFT')
+const canReview = row => !draft.value && access('approve') && fresh.value && allowedDecisions(row).length > 0
 const reasonsFor = {
   correction:'修订原题，保留题号。核对原件和本问依据，修订后重新查重、验算、复核。',
   new:'换条件或目标时另立新题。先核母题版本和问键，再走出题器。',
@@ -199,7 +201,12 @@ async function load() {
     if (!requests.current(ticket) || !current()) return
     const checked = pinFor(q,ready,part.value,required.value)
     pin.value = checked
-    if (ready.eligible !== true || ready.status !== 'READY') {
+    const ownDraft = mayReadDraft(q,user.name,access('edit'))
+    if (ownDraft && !part.value && (q.unitKind === 'GROUP' || parts.value.length)) {
+      error.value = '题组草稿请先选择要核对的小问。'
+      return
+    }
+    if (!ownDraft && (ready.eligible !== true || ready.status !== 'READY')) {
       error.value = '当前题版暂无正式使用资格。仅可查询已有引用。'
       return
     }

@@ -22,6 +22,12 @@ export function routeFilters(route) {
 export function buildQuery(route, form, adjustment = {}) {
   const filters = routeFilters(route)
   const body = { text: form.text.trim(), filters }
+  if (form.method) {
+    requireData(form.subject && form.method.subject === form.subject && form.method.status === 'ACTIVE'
+      && form.method.reviewStatus === 'VERIFIED' && /^[A-Z][A-Z0-9_]{0,63}$/.test(form.method.methodCode), '解法或学科已变化，请重选。')
+    filters.methodCode = form.method.methodCode
+    if (!body.text) body.text = filters.methodCode
+  }
   requireData(body.text, '请先输入老师原话。')
   if (form.subject) filters.subject = form.subject
   if (form.scopeKey?.trim()) body.scopeKey = form.scopeKey.trim()

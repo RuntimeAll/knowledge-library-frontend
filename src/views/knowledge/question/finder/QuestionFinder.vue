@@ -13,10 +13,13 @@
       <part-reader v-if="detail" :row="detail" :query="request" :current="current" :picked="isPicked(detail)"
         @back="detail = null" @invalid="invalid = $event" @refresh="retry" @pick="save" />
       <template v-else>
+        <method-trail :subject="form.subject" :can-edit="checkPermi(['knowledge:question:edit'])"
+          :current="current" @choose="chooseMethod" />
         <form class="search" @submit.prevent="search()">
           <div class="scope">
             <enum-select v-model="form.subject" field="subject" aria-label="学科" clearable placeholder="学科" />
             <span>仅查已批准可用题</span>
+            <el-tag v-if="form.method" closable @close="form.method = null">{{ form.method.name }}</el-tag>
             <span v-if="route.query.kpId">考点 #{{ route.query.kpId }}</span>
             <span v-if="route.query.outlineId">大纲 #{{ route.query.outlineId }}</span>
             <span v-if="route.query.outlineNodeId">章节 #{{ route.query.outlineNodeId }}</span>
@@ -115,6 +118,7 @@ import useUserStore from '@/store/modules/user'
 import { checkPermi } from '@/utils/permission'
 import { createRequestGeneration } from '@/utils/request-generation'
 import { findQuestions } from '@/api/knowledge/finder'
+import MethodTrail from './MethodTrail.vue'
 import EnumSelect from '../../components/EnumSelect.vue'
 import { canMaintain } from './aliases'
 import { buildQuery, normalize, pickKey, restorePicks, routeFilters, rowKey, withPick } from './contract'
@@ -125,7 +129,7 @@ const tags = { results: 'success', pending: 'warning', near: 'info' }
 const channels = { STRUCTURED: '条件', VECTOR: '向量', FULLTEXT: '全文' }
 const route = useRoute(), router = useRouter(), user = useUserStore()
 const owner = String(user.id), initialPath = route.fullPath
-const form = reactive({ text: '', subject: '', scopeKey: '', anchor: { questionId: '', rowVersion: '', contentRevisionId: '', partKey: '' } })
+const form = reactive({ method: null, text: '', subject: '', scopeKey: '', anchor: { questionId: '', rowVersion: '', contentRevisionId: '', partKey: '' } })
 const expired = ref(false), routeError = ref(''), aliasOpen = ref(false)
 const detail = ref(null), request = ref(null), reply = ref(null), adjust = ref({}), busy = ref(false)
 const error = ref(''), invalid = ref(''), notice = ref(''), picks = ref([])
@@ -184,6 +188,12 @@ async function search(adjustment = {}) {
   } finally {
     if (requests.current(ticket)) busy.value = false
   }
+}
+watch(() => form.subject, () => { form.method = null }, { flush: 'sync' })
+function chooseMethod(method) {
+  if (!current() || form.subject !== method.subject) return
+  form.method = method
+  search()
 }
 function retry() { search(adjust.value) }
 function change(key, mode) {

@@ -26,9 +26,8 @@ const post = (url,data) => read({ url, method:'post', data, headers:{ repeatSubm
 export const saveSolution = data => post(route(data.pin) + '/solutions',data)
 export const reviewSolution = (id,data) => post(route(data.pin) + '/solutions/' + id + '/review',data)
 
-export const lookupDefinitions = (subject, keyword, review) => read({
-  url: '/knowledge/question/teaching/methods', method: 'get',
-  params: { subject, keyword, ...(review ? { view: 'REVIEW' } : {}) }
+export const lookupDefinitions = params => read({
+  url: '/knowledge/question/teaching/methods', method: 'get', params
 })
 export const methodExamples = params => read({
   url: '/knowledge/question/teaching/examples', method: 'get', params

@@ -14,6 +14,7 @@
         @back="detail = null" @invalid="invalid = $event" @refresh="retry" @pick="save" />
       <template v-else>
         <method-trail :subject="form.subject" :can-edit="checkPermi(['knowledge:question:edit'])"
+          :outline-id="route.query.outlineId" :chapter-node-id="route.query.outlineNodeId"
           :current="current" @choose="chooseMethod" />
         <form class="search" @submit.prevent="search()">
           <div class="scope">

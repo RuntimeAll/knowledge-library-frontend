@@ -19,6 +19,28 @@ export function routeFilters(route) {
   if (route.outlineNodeId) filters.chapterNodeId = route.outlineNodeId
   return filters
 }
+// The directory has its own curriculum scope. Never pass it on as a question filter.
+export function methodScope({ outlineId, chapterNodeId, textbookVersion, grade, term, learned }) {
+  const fields = outlineId ? { outlineId, chapterNodeId } : { textbookVersion, grade, term }
+  const filters = Object.fromEntries(Object.entries(fields).filter(([, value]) => value))
+  if (Object.keys(filters).length) filters.scope = learned ? 'LEARNED' : 'EXACT'
+  return filters
+}
+export function methodLookup(subject, keyword, canEdit, filters) {
+  // Scoped listings contain verified placements only. REVIEW is supported for keyword lookups alone.
+  return { ...filters, subject, ...(keyword ? { keyword } : {}), ...(canEdit && !filters.scope ? { view: 'REVIEW' } : {}) }
+}
+export function methodChoices(result, subject, scoped) {
+  requireData(Array.isArray(result))
+  for (const method of result) {
+    requireData(method?.subject === subject && text(method.methodCode))
+    const placements = method.outlineBindings ?? []
+    requireData(Array.isArray(placements) && placements.every(p =>
+      p?.subject === subject && id(p.outlineId) && id(p.nodeId)))
+    if (scoped) requireData(placements.length && method.status === 'ACTIVE' && method.reviewStatus === 'VERIFIED')
+  }
+  return result
+}
 export function buildQuery(route, form, adjustment = {}) {
   const filters = routeFilters(route)
   const body = { text: form.text.trim(), filters }

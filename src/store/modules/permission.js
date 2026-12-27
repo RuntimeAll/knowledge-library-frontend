@@ -1,4 +1,6 @@
 import auth from '@/plugins/auth'
+import useUserStore from '@/store/modules/user'
+import { courseMenus } from '@/views/knowledge/courseware/navigation'
 import router, { constantRoutes, dynamicRoutes } from '@/router'
 import { getRouters } from '@/api/menu'
 import Layout from '@/layout/index'
@@ -36,9 +38,10 @@ const usePermissionStore = defineStore(
         return new Promise(resolve => {
           // 向后端请求路由数据
           getRouters().then(res => {
-            const sdata = JSON.parse(JSON.stringify(res.data))
-            const rdata = JSON.parse(JSON.stringify(res.data))
-            const defaultData = JSON.parse(JSON.stringify(res.data))
+            const menus = courseMenus(res.data, useUserStore().id)
+            const sdata = JSON.parse(JSON.stringify(menus))
+            const rdata = JSON.parse(JSON.stringify(menus))
+            const defaultData = JSON.parse(JSON.stringify(menus))
             const sidebarRoutes = filterAsyncRouter(sdata)
             const rewriteRoutes = filterAsyncRouter(rdata, false, true)
             const defaultRoutes = filterAsyncRouter(defaultData)

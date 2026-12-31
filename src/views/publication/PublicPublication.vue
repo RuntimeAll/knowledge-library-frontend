@@ -33,10 +33,10 @@
       <dialog ref="copyDialog" class="copy-dialog"><h3>请长按复制{{ manualCopy.label }}</h3><textarea readonly :value="manualCopy.text" aria-label="完整复制内容" @focus="$event.target.select()" /><button @click="closeDialog(copyDialog)">关闭</button></dialog>
       <dialog ref="imageDialog" class="image-dialog" aria-label="发布图片预览">
         <button @click="closeDialog(imageDialog)">关闭</button>
-        <img v-if="preview" :src="imageUrls[preview.assetId] || displayUrl(preview)" :alt="preview.caption || '发布大图'" referrerpolicy="no-referrer" @error="refreshPreview(preview)" />
+        <img v-if="preview" referrerpolicy="no-referrer" :src="imageUrls[preview.assetId] || displayUrl(preview)" :alt="preview.caption || '发布大图'" @error="refreshPreview(preview)" />
         <div v-if="preview" class="original-actions">
           <button class="primary" @click="saveOne(preview, 0)">保存这张图片</button>
-          <a :href="originalImageUrl(preview)" target="_blank" rel="noopener noreferrer">打开原图</a>
+          <a :href="originalImageUrl(preview)" target="_blank" rel="noopener noreferrer" @click.prevent="openOriginal(preview)" @auxclick.middle.prevent="openOriginal(preview)">打开原图</a>
         </div>
         <p v-if="preview" class="original-hint">保存无响应时，打开原图后长按，用浏览器的「保存图片」取用。</p>
       </dialog>
@@ -171,6 +171,30 @@ function closeDialog(dialog) {
   else dialog?.removeAttribute('open')
 }
 function previewImage(item) { preview.value = item; showDialog(imageDialog.value) }
+async function openOriginal(item) {
+  // A same-origin anchor navigation would include the management cookie.
+  const tab = window.open('about:blank', '_blank')
+  if (!tab) return toast('请允许打开新窗口，或使用「保存这张图片」')
+  tab.opener = null
+  try {
+    const url = originalImageUrl(item)
+    if (!url) throw new Error('图片地址无效')
+    const response = await fetch(url, { credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: controller.signal })
+    const type = response.headers.get('Content-Type') || ''
+    if (!response.ok || !type.startsWith('image/')) throw new Error('图片暂不可读取')
+    const blob = new Blob([await response.arrayBuffer()], { type })
+    if (tab.closed) return
+    const image = tab.document.createElement('img')
+    image.alt = item.caption || '发布原图'
+    image.style.maxWidth = '100%'
+    image.src = tab.URL.createObjectURL(blob)
+    tab.document.title = image.alt
+    tab.document.body.replaceChildren(image)
+  } catch (failure) {
+    if (!tab.closed) tab.close()
+    if (failure.name !== 'AbortError') toast(failure.message)
+  }
+}
 async function copy(kind, label) {
   const request = controller, share = code.value, version = publication.value?.contentVersion
   try {
